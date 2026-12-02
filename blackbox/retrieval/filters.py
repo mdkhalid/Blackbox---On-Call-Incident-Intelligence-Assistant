@@ -16,6 +16,7 @@ import datetime as dt
 from dataclasses import dataclass, field
 from typing import Any
 
+from blackbox.aliases import canonical_services
 from blackbox.ingestion.chunkers.base import to_epoch
 
 # Guard against unbounded $or/$in payloads built from user input.
@@ -96,7 +97,7 @@ class MetadataFilter:
     def normalized(self) -> MetadataFilter:
         return MetadataFilter(
             doc_types=_clean(self.doc_types),
-            services=_clean(self.services),
+            services=canonical_services(_clean(self.services)),
             error_codes=_clean(self.error_codes),
             severities=_clean(self.severities),
             sections=_clean(self.sections),

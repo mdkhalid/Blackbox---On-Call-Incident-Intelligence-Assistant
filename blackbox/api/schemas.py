@@ -22,3 +22,8 @@ class EvalRequest(BaseModel):
     fusion_sweep: bool = False
     groundedness: bool = False
     limit: int | None = Field(default=None, ge=1, le=100)
+
+
+class FeedbackRequest(BaseModel):
+    helpful: bool
+    comment: str | None = Field(default=None, max_length=2000)

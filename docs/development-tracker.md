@@ -7,9 +7,10 @@ next.
 - **Architecture and production contract:** [`scaling-and-production-readiness.md`](scaling-and-production-readiness.md)
 - **Completed assignment phases:** [`phase-wise-plan.md`](phase-wise-plan.md)
 - **Open bugs & scaling gaps (audit):** [`code-audit-findings.md`](code-audit-findings.md)
+- **Remaining security risks:** [`security-remaining-risks.md`](security-remaining-risks.md)
 - **Status legend:** ✅ done · ◐ in progress · ⬜ not started · ⚠ blocked
 
-Last updated: 2026-11-23
+Last updated: 2026-12-02
 
 - **Remaining work:** §12 — pick-up list with blocker and "done when" per item.
 - **Latest audit:** [`production-audit-2026-11-14.md`](production-audit-2026-11-14.md).
@@ -673,6 +674,12 @@ Append one row per merged PR or meaningful local milestone. Do not delete histor
 | 2026-11-23 | Consolidation: `Retriever` protocol, `JobStore.dequeue(kind)`, shared Redis factory, dead settings removed | ✅ | local |
 | 2026-11-23 | Deploy: cloud-agnostic Docker Compose stack (`deploy/compose`) with Caddy edge, migrate service, managed-or-local Postgres/Redis | ✅ | local |
 | 2026-11-23 | Docs: single production-start guide (`docs/run-production.md`) covering requirements, Compose/Helm/bare start, first ingest, readiness, auth, scaling, ops and troubleshooting | ✅ | local |
+| 2026-12-02 | Bonus: service alias registry canonicalises `checkout-svc`/`CheckoutAPI` at ingestion, extraction, memory, routing, query expansion and metadata filters (§12.5) | ✅ | local |
+| 2026-12-02 | Bonus: temporal windows ("this quarter", "past 90 days") filter retrieval and emit a derived, ground-checkable occurrence-count chunk (§12.5) | ✅ | local |
+| 2026-12-02 | Bonus: helpful/not-helpful feedback with a retrieval snapshot (`turn_feedback` table, RLS, latest-vote-wins API) (§12.5) | ✅ | local |
+| 2026-12-02 | Bonus: related-incidents sidebar ranked by entity overlap from the last turn's retrieval, with tenant scoping and current-doc exclusion (§12.5) | ✅ | local |
+| 2026-12-02 | Bonus: opt-in provider token streaming (`astream`) buffered until after ground check; verified answer tokens emitted over SSE (§12.5) | ✅ | local |
+| 2026-12-02 | Security hardening: `PII_REDACTION_ENABLED` now drives structlog redaction for PII/secrets, defense-in-depth answer scrubbing in chat route, broader secret patterns, configurable `TENANT_QUOTA_FAIL_OPEN` for quota backend failures | ✅ | local |
 
 ## 12. Remaining work (pick-up list)
 
@@ -764,12 +771,24 @@ and PII-logging highs are fixed. All seven code-doable items were addressed on 2
 
 ### 12.5 Optional assignment bonus features
 
-- [ ] Temporal weighting ("this is the third time this quarter").
-- [ ] Service aliases (`checkout-svc` ≈ `checkout-service` ≈ `CheckoutAPI`).
-- [ ] Related-incidents sidebar computed from entity overlap.
-- [ ] Helpful/not-helpful feedback capture stored against the retrieval that produced
-      the answer.
-- [ ] True provider token streaming with a shared JSON/answer streaming protocol.
+- [x] Temporal weighting ("this is the third time this quarter"):
+      deterministic window resolution in `blackbox/temporal.py`, date filters applied
+      before retrieval, and a derived occurrence-count evidence chunk the ground check
+      can verify.
+- [x] Service aliases (`checkout-svc` ≈ `checkout-service` ≈ `CheckoutAPI`):
+      config-driven `blackbox/aliases.py`, canonicalised at ingestion, entity extraction,
+      memory updates, router lookup, query expansion and metadata filters.
+- [x] Related-incidents sidebar computed from entity overlap:
+      `GET /api/conversations/{id}/related` ranks tenant-scoped candidates by
+      service/error-code overlap from the last turn's stored chunks, excludes current
+      docs, and the trace viewer renders the sidebar.
+- [x] Helpful/not-helpful feedback capture stored against the retrieval that produced
+      the answer: `turn_feedback` table with a `chunks_json` snapshot, a latest-vote-wins
+      repository API, tenant RLS, and `POST/GET .../feedback` routes.
+- [x] True provider token streaming with a shared JSON/answer streaming protocol:
+      opt-in `graph.stream_tokens` consumes provider `astream` deltas during generation,
+      buffers them through ground check, and emits verified answer tokens over the
+      existing SSE `token` event only after the answer is grounded.
 
 ### 12.6 Resume commands
 

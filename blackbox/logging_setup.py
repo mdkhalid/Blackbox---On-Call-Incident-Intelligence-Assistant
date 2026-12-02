@@ -3,10 +3,44 @@ from __future__ import annotations
 
 import logging
 import sys
+from typing import Any
 
 import structlog
 
 from blackbox.config.settings import Settings
+
+_REDACT_KEYS = {
+    "authorization",
+    "api_key",
+    "apikey",
+    "password",
+    "secret",
+    "token",
+    "cookie",
+    "set-cookie",
+}
+
+
+def _redact_value(value: Any, *, key: str | None = None) -> Any:
+    if key and key.lower().replace("-", "_") in _REDACT_KEYS:
+        return "[redacted]"
+    if isinstance(value, str):
+        from blackbox.graph.output_guard import scrub_secrets
+        from blackbox.pii import redact_pii
+
+        redacted = redact_pii(value)
+        return scrub_secrets(redacted)
+    if isinstance(value, dict):
+        return {str(k): _redact_value(v, key=str(k)) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact_value(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_redact_value(item) for item in value)
+    return value
+
+
+def _redaction_processor(_: Any, __: str, event_dict: dict[str, Any]) -> dict[str, Any]:
+    return {str(k): _redact_value(v, key=str(k)) for k, v in event_dict.items()}
 
 
 def setup_logging(settings: Settings) -> None:
@@ -18,6 +52,8 @@ def setup_logging(settings: Settings) -> None:
         structlog.processors.add_log_level,
         structlog.processors.TimeStamper(fmt="iso"),
     ]
+    if settings.pii_redaction_enabled:
+        processors.append(_redaction_processor)
     if settings.env == "prod":
         processors.append(structlog.processors.JSONRenderer())
     else:

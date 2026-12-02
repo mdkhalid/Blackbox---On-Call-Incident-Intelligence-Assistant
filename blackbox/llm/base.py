@@ -23,6 +23,18 @@ class LLMResponse:
         return self.prompt_tokens + self.completion_tokens
 
 
+@dataclass(slots=True)
+class LLMStreamEvent:
+    """One provider-stream event.
+
+    Providers may yield many delta events and should finish with a final event carrying
+    the complete `response`. Consumers must buffer deltas until the answer is verified.
+    """
+
+    delta: str = ""
+    response: LLMResponse | None = None
+
+
 class LLMProvider(Protocol):
     @property
     def name(self) -> str: ...

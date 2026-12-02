@@ -10,6 +10,7 @@ import time
 from dataclasses import asdict, dataclass
 from typing import Any
 
+from blackbox.aliases import expand_service_aliases
 from blackbox.config.settings import AppConfig, Settings
 from blackbox.graph.grounding import (
     strip_unsupported,
@@ -55,8 +56,22 @@ class GraphDeps:
 
 async def retrieve_node(state: GraphState, deps: GraphDeps) -> dict:
     started = time.perf_counter()
-    query = state.get("rewritten_query") or state.get("query", "")
+    raw_query = state.get("rewritten_query") or state.get("query", "")
+    query = expand_service_aliases(raw_query)
     filters = state.get("filters") or None
+
+    # Resolve a natural-language window before retrieval so the store filters on it.
+    # An explicit date supplied by the caller wins: the graph only fills a gap.
+    window = None
+    if deps.config.temporal.enabled:
+        from blackbox.temporal import parse_window
+
+        window = parse_window(state.get("query", ""))
+    if window:
+        effective = dict(filters) if isinstance(filters, dict) else {}
+        effective.setdefault("date_from", window.date_from)
+        effective.setdefault("date_to", window.date_to)
+        filters = effective
 
     chunks: list[dict] = []
     timings: dict[str, float] = dict(state.get("timings") or {})
@@ -101,21 +116,44 @@ async def retrieve_node(state: GraphState, deps: GraphDeps) -> dict:
             error=error,
         )
 
+    occurrences = 0
+    if window and chunks:
+        from blackbox.temporal import occurrence_evidence
+
+        derived = occurrence_evidence(
+            state.get("query", ""),
+            chunks,
+            window=window,
+            max_occurrences=deps.config.temporal.max_occurrences,
+        )
+        if derived is not None:
+            # Evidence for the count, not a post-hoc assertion: the ground check can now
+            # verify a sentence such as "this is the third time this quarter".
+            chunks = [*chunks, derived]
+            occurrences = int((derived.get("metadata") or {}).get("occurrences") or 0)
+
     timings["last_retrieve_ms"] = _elapsed(started)
 
+    trace_event = {
+        "node": "retrieve",
+        "query": query,
+        "filters": filters or {},
+        "chunks": len(chunks),
+        "duration_ms": _elapsed(started),
+    }
+    if window:
+        trace_event["temporal"] = {
+            "window": window.label,
+            "from": window.date_from,
+            "to": window.date_to,
+            "occurrences": occurrences,
+        }
     return {
         "chunks": chunks,
+        "filters": filters or {},
         "timings": timings,
         "error": error,
-        "trace": [
-            {
-                "node": "retrieve",
-                "query": query,
-                "filters": filters or {},
-                "chunks": len(chunks),
-                "duration_ms": _elapsed(started),
-            }
-        ],
+        "trace": [trace_event],
     }
 
 
@@ -303,18 +341,44 @@ async def generate_node(state: GraphState, deps: GraphDeps) -> dict:
         }
 
     call_started = time.perf_counter()
-    response = await _acomplete(
-        deps.llm,
-        node="generate",
-        system=GENERATE_SYSTEM,
-        prompt=prompt,
-        model=deps.settings.generation_model,
-        temperature=0.2,
-        max_tokens=deps.config.guardrails.max_answer_tokens,
-        json_mode=True,
+    answer_deltas: list[str] = []
+    stream_fn = (
+        getattr(deps.llm, "astream", None) if deps.config.graph.stream_tokens else None
     )
+    if stream_fn is not None:
+        parts: list[str] = []
+        response = LLMResponse(text="", model=deps.settings.generation_model)
+        async for event in stream_fn(
+            system=GENERATE_SYSTEM,
+            prompt=prompt,
+            model=deps.settings.generation_model,
+            temperature=0.2,
+            max_tokens=deps.config.guardrails.max_answer_tokens,
+            json_mode=True,
+        ):
+            if event.delta:
+                # Buffered only; the API emits these after ground check.
+                answer_deltas.append(event.delta)
+                parts.append(event.delta)
+            if event.response is not None:
+                response = event.response
+        if not response.text:
+            response.text = "".join(parts)
+    else:
+        response = await _acomplete(
+            deps.llm,
+            node="generate",
+            system=GENERATE_SYSTEM,
+            prompt=prompt,
+            model=deps.settings.generation_model,
+            temperature=0.2,
+            max_tokens=deps.config.guardrails.max_answer_tokens,
+            json_mode=True,
+        )
     log_llm_call(
-        logger, node="generate", response=response,
+        logger,
+        node="generate",
+        response=response,
         duration_ms=(time.perf_counter() - call_started) * 1000,
     )
     generated = parse_generation(response.text)
@@ -325,6 +389,7 @@ async def generate_node(state: GraphState, deps: GraphDeps) -> dict:
 
     return {
         "answer": answer,
+        "answer_deltas": answer_deltas,
         "claims": claims,
         "budget": _budget_report(
             report,
@@ -343,6 +408,7 @@ async def generate_node(state: GraphState, deps: GraphDeps) -> dict:
                 "node": "generate",
                 "claims": len(claims),
                 "answer_chars": len(answer),
+                "streamed": bool(answer_deltas),
                 "duration_ms": _elapsed(started),
                 **_trace_usage(response, deps.settings.generation_model),
             }

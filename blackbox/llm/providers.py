@@ -5,7 +5,9 @@ dependencies installed.
 """
 from __future__ import annotations
 
-from blackbox.llm.base import LLMResponse
+from collections.abc import AsyncIterator
+
+from blackbox.llm.base import LLMResponse, LLMStreamEvent
 
 
 class OpenAIProvider:
@@ -110,6 +112,55 @@ class OpenAIProvider:
             completion_tokens=getattr(usage, "completion_tokens", 0) or 0,
         )
 
+    async def astream(
+        self,
+        *,
+        system: str,
+        prompt: str,
+        model: str | None = None,
+        temperature: float = 0.0,
+        max_tokens: int = 512,
+        json_mode: bool = False,
+    ) -> AsyncIterator[LLMStreamEvent]:
+        """Stream provider deltas. Callers must buffer until the answer is verified."""
+        chosen = model or self.default_model
+        request = self._request(
+            system=system,
+            prompt=prompt,
+            model=model,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            json_mode=json_mode,
+        )
+        stream = await self._async_client.chat.completions.create(
+            **request,
+            stream=True,
+            stream_options={"include_usage": True},
+        )
+        parts: list[str] = []
+        prompt_tokens = 0
+        completion_tokens = 0
+        async for chunk in stream:
+            usage = getattr(chunk, "usage", None)
+            if usage is not None:
+                prompt_tokens = getattr(usage, "prompt_tokens", 0) or 0
+                completion_tokens = getattr(usage, "completion_tokens", 0) or 0
+            choices = getattr(chunk, "choices", None) or []
+            if not choices:
+                continue
+            delta = getattr(choices[0].delta, "content", None)
+            if delta:
+                parts.append(delta)
+                yield LLMStreamEvent(delta=delta)
+        yield LLMStreamEvent(
+            response=LLMResponse(
+                text="".join(parts),
+                model=chosen,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+            )
+        )
+
 
 class AnthropicProvider:
     def __init__(
@@ -190,4 +241,38 @@ class AnthropicProvider:
             model=chosen,
             prompt_tokens=getattr(usage, "input_tokens", 0) or 0,
             completion_tokens=getattr(usage, "output_tokens", 0) or 0,
+        )
+
+    async def astream(
+        self,
+        *,
+        system: str,
+        prompt: str,
+        model: str | None = None,
+        temperature: float = 0.0,
+        max_tokens: int = 512,
+        json_mode: bool = False,
+    ) -> AsyncIterator[LLMStreamEvent]:
+        """Stream provider deltas. Callers must buffer until the answer is verified."""
+        chosen = model or self.default_model
+        async with self._async_client.messages.stream(
+            model=chosen,
+            system=self._system(system, json_mode),
+            messages=[{"role": "user", "content": prompt}],
+            temperature=temperature,
+            max_tokens=max_tokens,
+        ) as stream:
+            async for delta in stream.text_stream:
+                if delta:
+                    yield LLMStreamEvent(delta=delta)
+            final = await stream.get_final_message()
+        text = "".join(block.text for block in final.content if block.type == "text")
+        usage = final.usage
+        yield LLMStreamEvent(
+            response=LLMResponse(
+                text=text,
+                model=chosen,
+                prompt_tokens=getattr(usage, "input_tokens", 0) or 0,
+                completion_tokens=getattr(usage, "output_tokens", 0) or 0,
+            )
         )

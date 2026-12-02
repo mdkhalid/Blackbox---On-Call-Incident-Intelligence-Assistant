@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from functools import wraps
 from typing import Any, Protocol
 
-from sqlalchemy import JSON, Integer, String, Text
+from sqlalchemy import JSON, Boolean, Integer, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
 from blackbox.db import (
@@ -84,6 +84,27 @@ class TenantRegionRow(Base):
     home_region: Mapped[str] = mapped_column(String, nullable=False, index=True)
     status: Mapped[str] = mapped_column(String, nullable=False, default="active")
     updated_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
+class FeedbackRow(Base):
+    """Helpful/not-helpful vote tied to the turn whose retrieval produced the answer."""
+
+    __tablename__ = "turn_feedback"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(
+        String, nullable=False, default=DEFAULT_TENANT, index=True
+    )
+    conversation_id: Mapped[str] = mapped_column(String, nullable=False, index=True)
+    turn_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    helpful: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    comment: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Snapshot of the chunk trail (ids, scores, doc ids) the answer was produced from,
+    # so a later feedback row still identifies the retrieval even if the turn is pruned.
+    retrieval_json: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        JSON, nullable=True
+    )
+    created_at: Mapped[str] = mapped_column(String, nullable=False)
 
 
 class TurnRow(Base):
@@ -203,6 +224,18 @@ class ConversationRepository(Protocol):
     def last_turn(
         self, conversation_id: str, *, tenant_id: str = DEFAULT_TENANT
     ) -> TurnRecord | None: ...
+    def record_feedback(
+        self,
+        conversation_id: str,
+        turn_id: int,
+        *,
+        helpful: bool,
+        comment: str | None = None,
+        tenant_id: str = DEFAULT_TENANT,
+    ) -> dict[str, Any]: ...
+    def get_feedback(
+        self, conversation_id: str, *, tenant_id: str = DEFAULT_TENANT
+    ) -> list[dict[str, Any]]: ...
 
 
 class SqlAlchemyConversationRepository:
@@ -359,8 +392,11 @@ class SqlAlchemyConversationRepository:
             return 0
         with self._session() as session:
             query = session.query(TurnRow).filter(TurnRow.id.in_(ids))
+            feedback = session.query(FeedbackRow).filter(FeedbackRow.turn_id.in_(ids))
             if tenant_id is not None:
                 query = query.filter(TurnRow.tenant_id == tenant_id)
+                feedback = feedback.filter(FeedbackRow.tenant_id == tenant_id)
+            feedback.delete(synchronize_session=False)
             removed = query.delete(synchronize_session=False)
             session.commit()
             return int(removed or 0)
@@ -374,6 +410,9 @@ class SqlAlchemyConversationRepository:
         if not tenant_id:
             raise ValueError("tenant_id must not be empty")
         with self._session() as session:
+            session.query(FeedbackRow).filter(
+                FeedbackRow.tenant_id == tenant_id
+            ).delete()
             session.query(TurnRow).filter(TurnRow.tenant_id == tenant_id).delete()
             convs = session.query(ConversationRow).filter(
                 ConversationRow.tenant_id == tenant_id
@@ -402,9 +441,16 @@ class SqlAlchemyConversationRepository:
             convs_q = session.query(ConversationRow).filter(
                 ConversationRow.updated_at < cutoff
             )
+            feedback = session.query(FeedbackRow).filter(
+                FeedbackRow.conversation_id.in_(
+                    convs_q.with_entities(ConversationRow.id).scalar_subquery()
+                )
+            )
             if tenant_id is not None:
                 turns = turns.filter(TurnRow.tenant_id == tenant_id)
                 convs_q = convs_q.filter(ConversationRow.tenant_id == tenant_id)
+                feedback = feedback.filter(FeedbackRow.tenant_id == tenant_id)
+            feedback.delete(synchronize_session=False)
             turns.delete(synchronize_session=False)
             convs = convs_q.delete(synchronize_session=False)
             session.commit()
@@ -440,6 +486,67 @@ class SqlAlchemyConversationRepository:
                 .first()
             )
             return _turn(row) if row is not None else None
+
+    def record_feedback(
+        self,
+        conversation_id: str,
+        turn_id: int,
+        *,
+        helpful: bool,
+        comment: str | None = None,
+        tenant_id: str = DEFAULT_TENANT,
+    ) -> dict[str, Any]:
+        """Replace this turn's vote with the latest one and keep the retrieval snapshot.
+
+        A user changing their mind should not create two contradictory votes, so the
+        previous row for the same turn is replaced. The snapshot is copied from the turn
+        itself, which is the retrieval actually shown to the user.
+        """
+        with self._session() as session:
+            turn = (
+                session.query(TurnRow)
+                .filter(
+                    TurnRow.id == turn_id,
+                    TurnRow.conversation_id == conversation_id,
+                    TurnRow.tenant_id == tenant_id,
+                )
+                .first()
+            )
+            if turn is None:
+                raise LookupError("turn not found")
+            session.query(FeedbackRow).filter(
+                FeedbackRow.conversation_id == conversation_id,
+                FeedbackRow.turn_id == turn_id,
+                FeedbackRow.tenant_id == tenant_id,
+            ).delete(synchronize_session=False)
+            row = FeedbackRow(
+                tenant_id=tenant_id,
+                conversation_id=conversation_id,
+                turn_id=turn_id,
+                helpful=bool(helpful),
+                comment=(comment or None),
+                retrieval_json=list(turn.chunks_json or []),
+                created_at=_now(),
+            )
+            session.add(row)
+            session.commit()
+            session.refresh(row)
+            return _feedback(row)
+
+    def get_feedback(
+        self, conversation_id: str, *, tenant_id: str = DEFAULT_TENANT
+    ) -> list[dict[str, Any]]:
+        with self._read_session() as session:
+            rows = (
+                session.query(FeedbackRow)
+                .filter(
+                    FeedbackRow.conversation_id == conversation_id,
+                    FeedbackRow.tenant_id == tenant_id,
+                )
+                .order_by(FeedbackRow.id)
+                .all()
+            )
+            return [_feedback(row) for row in rows]
 
     # ---- writes ----
 
@@ -748,6 +855,8 @@ for _method_name in (
     "delete_older_than",
     "turns_for_tenant",
     "last_turn",
+    "record_feedback",
+    "get_feedback",
     "home_region",
     "tenant_region_status",
     "set_home_region",
@@ -807,6 +916,18 @@ def _turn_row_dict(row: TurnRow) -> dict[str, Any]:
         "chunks_json": row.chunks_json or [],
         "created_at": row.created_at,
         "partition_month": row.partition_month,
+    }
+
+
+def _feedback(row: FeedbackRow) -> dict[str, Any]:
+    return {
+        "id": row.id,
+        "conversation_id": row.conversation_id,
+        "turn_id": row.turn_id,
+        "helpful": bool(row.helpful),
+        "comment": row.comment,
+        "retrieval": list(row.retrieval_json or []),
+        "created_at": row.created_at,
     }
 
 

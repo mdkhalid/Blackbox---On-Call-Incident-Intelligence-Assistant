@@ -24,9 +24,25 @@ retrieval:
   # The connection details (hosts, index, credentials) come from the environment.
   sparse_backend: bm25
 
+service_aliases:
+  # Canonical service name -> other spellings. The built-in defaults already cover
+  # checkout-service/checkout-svc/CheckoutAPI and the other seeded services; add
+  # deployment-specific names here without changing code.
+  groups: {}
+
+temporal:
+  # Resolve "this quarter", "last month", "past 90 days" into retrieval date
+  # filters, and emit a derived evidence chunk counting matching incidents.
+  enabled: true
+  default_lookback_months: 3
+  max_occurrences: 20
+
 graph:
   # Claim terms must appear in a retrieved chunk at this rate to count as grounded.
   ground_check_min_overlap: 0.34
+  # Opt-in provider token streaming. Deltas are buffered until after ground check;
+  # unverified text is never emitted.
+  stream_tokens: false
   # Direct answers are restricted to greetings/capability questions; incident questions
   # always go through retrieval.
   direct_answers: true

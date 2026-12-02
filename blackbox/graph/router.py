@@ -12,6 +12,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
+from blackbox.aliases import expand_service_aliases
 from blackbox.graph.state import GraphState
 
 _GREETING_RE = re.compile(
@@ -126,7 +127,7 @@ def classify_route(
 
 def find_service(query: str, entity_store: Any) -> str | None:
     """Longest known service name mentioned in the query."""
-    lowered = (query or "").lower()
+    lowered = expand_service_aliases(query or "").lower()
     try:
         services = entity_store.get_services()
     except Exception:  # noqa: BLE001 - an unavailable store must not break routing

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
+from blackbox.aliases import canonical_services
 from blackbox.ingestion.models import Chunk, Document, make_chunk_id
 from blackbox.ingestion.tokenizer import count_tokens
 
@@ -106,7 +107,7 @@ def make_metadata(doc: Document, section: str, extra: dict | None = None) -> dic
     omitted entirely, because Chroma rejects empty list metadata values.
     """
     date = _as_iso_date(doc.metadata.get("date"))
-    services = _as_str_list(doc.metadata.get("services"))
+    services = canonical_services(_as_str_list(doc.metadata.get("services")))
     error_codes = _as_str_list(doc.metadata.get("error_codes"))
     tenant_id = doc.metadata.get("tenant_id")
 

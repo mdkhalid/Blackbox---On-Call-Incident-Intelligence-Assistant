@@ -6,6 +6,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from blackbox.aliases import canonical_services
 from blackbox.ingestion.chunkers import (
     chunk_alert,
     chunk_arch,
@@ -112,6 +113,11 @@ class IngestionPipeline:
         known_services = doc.metadata.get("services")
         if isinstance(known_services, str):
             known_services = [s.strip() for s in known_services.split(",") if s.strip()]
+        # One canonical spelling per service for the entity graph, chunk metadata and
+        # retrieval filters. The raw document is left untouched.
+        known_services = canonical_services(known_services)
+        if known_services:
+            doc.metadata["services"] = known_services
         full_text = doc.raw
         ents = extract_entities(full_text, known_services=known_services or [])
         # also use metadata services

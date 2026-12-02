@@ -323,6 +323,83 @@ function renderTurn(turn, index) {
   cols.appendChild(section("Ground check", groundView(turn.trace)));
   root.appendChild(cols);
   root.appendChild(section("Token budget", budgetView(turn.budget)));
+  root.appendChild(section("Feedback", feedbackView(state.conversationId, turn)));
+  root.appendChild(section("Related incidents", relatedView(state.conversationId)));
+}
+
+function feedbackView(conversationId, turn) {
+  const wrap = el("div", "panel");
+  if (!conversationId || !turn || turn.id === undefined || turn.id === null) {
+    wrap.appendChild(el("div", "muted", "Feedback unavailable for this turn."));
+    return wrap;
+  }
+  const row = el("div", "row");
+  const up = el("button", null, "Helpful");
+  const down = el("button", null, "Not helpful");
+  const msg = el("span", "muted");
+  const send = async (helpful) => {
+    up.disabled = down.disabled = true;
+    msg.textContent = "Saving…";
+    try {
+      const response = await fetch(
+        "/api/conversations/" + encodeURIComponent(conversationId) +
+        "/turns/" + encodeURIComponent(turn.id) + "/feedback",
+        {
+          method: "POST",
+          headers: {"content-type": "application/json", accept: "application/json"},
+          body: JSON.stringify({helpful}),
+        }
+      );
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      msg.textContent = helpful ? "Thanks — marked helpful." : "Thanks — marked not helpful.";
+    } catch (error) {
+      msg.textContent = error.message;
+      up.disabled = down.disabled = false;
+    }
+  };
+  up.onclick = () => send(true);
+  down.onclick = () => send(false);
+  row.appendChild(up);
+  row.appendChild(down);
+  row.appendChild(msg);
+  wrap.appendChild(row);
+  return wrap;
+}
+
+function relatedView(conversationId) {
+  const wrap = el("div", "panel");
+  if (!conversationId) {
+    wrap.appendChild(el("div", "muted", "No conversation loaded."));
+    return wrap;
+  }
+  wrap.appendChild(el("div", "muted", "Loading related incidents…"));
+  getJSON("/api/conversations/" + encodeURIComponent(conversationId) + "/related")
+    .then((data) => {
+      clear(wrap);
+      const items = data.related || [];
+      if (!items.length) {
+        wrap.appendChild(el("div", "muted", "No related incidents found."));
+        return;
+      }
+      items.forEach((item) => {
+        const row = el("div");
+        row.style.marginBottom = "8px";
+        const title = el("div", "mono", (item.doc_id || "unknown") + (item.title ? " — " + item.title : ""));
+        const meta = el("div", "muted");
+        const overlap = [];
+        if ((item.services || []).length) overlap.push("services: " + item.services.join(", "));
+        if ((item.error_codes || []).length) overlap.push("errors: " + item.error_codes.join(", "));
+        meta.textContent = overlap.join(" · ") || "entity overlap";
+        row.appendChild(title);
+        row.appendChild(meta);
+        wrap.appendChild(row);
+      });
+    })
+    .catch((error) => {
+      clear(wrap);
+      wrap.appendChild(el("div", "muted", "Related incidents unavailable: " + error.message));
+    });
+  return wrap;
 }
 
 function renderMemory(memory, conversation) {

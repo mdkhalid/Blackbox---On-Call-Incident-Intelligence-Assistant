@@ -26,6 +26,7 @@ from blackbox.api.sse import (
 )
 from blackbox.api.store import ConversationTenantMismatch
 from blackbox.graph import initial_state, stream_graph_events
+from blackbox.graph.output_guard import scrub_secrets
 from blackbox.graph.prompts import CHAT_SYSTEM_PROMPT
 from blackbox.logging_setup import get_logger
 from blackbox.memory import build_context
@@ -272,7 +273,7 @@ async def chat(
                 # is exactly the failure the ground check exists to prevent. The answer below
                 # is the post-ground-check text (or the honest-failure text), so what the
                 # client renders is what the server actually stands behind.
-                answer = result.get("answer") or ""
+                answer = scrub_secrets(result.get("answer") or "")
                 for piece in token_chunks(answer):
                     yield sse_event("token", {"text": piece})
 

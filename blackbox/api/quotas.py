@@ -100,12 +100,14 @@ class RedisTenantQuotaLimiter:
         call_limit: int,
         cost_limit_usd: float = 0.0,
         prefix: str = "bb:quota:",
+        fail_open: bool = True,
     ) -> None:
         self.client = client
         self.token_limit = max(1, token_limit)
         self.call_limit = max(1, call_limit)
         self.cost_limit_usd = max(0.0, float(cost_limit_usd))
         self.prefix = prefix
+        self.fail_open = fail_open
 
     def _keys(self, tenant_id: str) -> tuple[str, str, str]:
         day = _day_key()
@@ -131,9 +133,11 @@ class RedisTenantQuotaLimiter:
             if self.cost_limit_usd > 0 and cost >= self.cost_limit_usd:
                 return False, "budget_usd", _seconds_until_utc_midnight()
             return True, "", 0
-        except Exception as exc:  # noqa: BLE001 - quotas fail open
+        except Exception as exc:  # noqa: BLE001 - quota backend policy
             logger.warning("tenant_quota_backend_failed", error=str(exc))
-            return True, "", 0
+            if self.fail_open:
+                return True, "", 0
+            return False, "quota_backend_unavailable", 30
 
     async def record(
         self, tenant_id: str, *, tokens: int, llm_calls: int, cost_usd: float = 0.0
@@ -157,8 +161,10 @@ class RedisTenantQuotaLimiter:
                 await self.client.expire(call_key, ttl, nx=True)
             if cost_usd > 0:
                 await self.client.expire(cost_key, ttl, nx=True)
-        except Exception as exc:  # noqa: BLE001 - quotas fail open
+        except Exception as exc:
             logger.warning("tenant_quota_record_failed", error=str(exc))
+            if not self.fail_open:
+                raise
 
 
 async def build_tenant_quota_limiter(settings, config, fallback: TenantQuotaLimiter) -> TenantQuotaLimiter:
@@ -180,6 +186,7 @@ async def build_tenant_quota_limiter(settings, config, fallback: TenantQuotaLimi
             token_limit=settings.tenant_quota_tokens_per_day,
             call_limit=settings.tenant_quota_llm_calls_per_day,
             cost_limit_usd=settings.tenant_budget_usd_per_day,
+            fail_open=settings.tenant_quota_fail_open,
         )
     except Exception as exc:  # noqa: BLE001 - local fallback
         logger.warning("tenant_quota_redis_unavailable", error=str(exc), fallback="local")

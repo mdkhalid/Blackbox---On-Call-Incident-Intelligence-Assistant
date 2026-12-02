@@ -12,9 +12,12 @@ from __future__ import annotations
 
 import re
 
+from blackbox.aliases import canonical_service, expand_service_aliases
 from blackbox.memory.models import EntityMemory
 
-SERVICE_RE = re.compile(r"\b[a-z][a-z0-9]*(?:-[a-z0-9]+)+\b", re.IGNORECASE)
+# Hyphenated and camel-case names are both accepted; a bare alias ("checkout-svc")
+# is recognised through the alias registry below.
+SERVICE_RE = re.compile(r"\b[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*\b")
 ERROR_CODE_RE = re.compile(r"\bERR_[A-Z_]+\b")
 TIMELINE_RE = re.compile(r"\b(?:\d{1,2}:\d{2}|\d{4}-\d{2}-\d{2})\b")
 ACTION_RE = re.compile(
@@ -66,6 +69,7 @@ _SERVICE_SUFFIXES = (
     "-proxy",
     "-engine",
     "-cluster",
+    "-svc",
 )
 
 # Articles are stripped so "The deploy" and "deploy" are the same hypothesis.
@@ -85,13 +89,16 @@ def _clean_hypothesis(value: str) -> str:
 def _services(text: str) -> list[str]:
     found: list[str] = []
     seen: set[str] = set()
-    for token in SERVICE_RE.findall(text):
+    for token in SERVICE_RE.findall(expand_service_aliases(text)):
         lowered = token.lower()
-        if not lowered.endswith(_SERVICE_SUFFIXES):
+        is_alias = expand_service_aliases(token) != token
+        if not is_alias and not lowered.endswith(_SERVICE_SUFFIXES):
             continue
-        if lowered not in seen:
-            seen.add(lowered)
-            found.append(token)
+        canonical = canonical_service(token) or token
+        key = canonical.lower()
+        if key not in seen:
+            seen.add(key)
+            found.append(canonical)
     return found
 
 

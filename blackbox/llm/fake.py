@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import AsyncIterator
 
-from blackbox.llm.base import LLMResponse
+from blackbox.llm.base import LLMResponse, LLMStreamEvent
 from blackbox.text import content_tokens, split_sentences
 
 _EVIDENCE_LINE = re.compile(r"^\[([^\]]+)\]\s+(.*)$")
@@ -81,6 +82,36 @@ class FakeLLMProvider:
             max_tokens=max_tokens,
             json_mode=json_mode,
         )
+
+    async def astream(
+        self,
+        *,
+        system: str,
+        prompt: str,
+        model: str | None = None,
+        temperature: float = 0.0,
+        max_tokens: int = 512,
+        json_mode: bool = False,
+    ) -> AsyncIterator[LLMStreamEvent]:
+        """Yield deterministic deltas, then the final response.
+
+        The full response is computed first (same as `complete`) so usage accounting and
+        control-flow decisions stay identical. Callers must buffer deltas until verified.
+        """
+        response = self.complete(
+            system=system,
+            prompt=prompt,
+            model=model,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            json_mode=json_mode,
+        )
+        text = response.text or ""
+        # Small fixed-size chunks keep streaming deterministic in tests.
+        step = 24
+        for index in range(0, len(text), step):
+            yield LLMStreamEvent(delta=text[index : index + step])
+        yield LLMStreamEvent(response=response)
 
     def _respond(self, prompt: str, json_mode: bool) -> tuple[str, str]:
         if "TASK: GRADE" in prompt:

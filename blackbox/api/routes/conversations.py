@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from blackbox.api.auth import Principal, require_roles
 from blackbox.api.deps import get_services
 from blackbox.api.regions import WrongRegion
+from blackbox.api.schemas import FeedbackRequest
 from blackbox.api.services import PersistenceUnavailable
 from blackbox.api.trace_archive import turn_to_dict
 from blackbox.observability.cost import conversation_cost
@@ -104,6 +105,157 @@ def get_trace(
         "has_more": offset + len(page) < total,
         "turns": page,
     }
+
+
+@router.post("/{conversation_id}/turns/{turn_id}/feedback")
+def record_feedback(
+    conversation_id: str,
+    turn_id: int,
+    payload: FeedbackRequest,
+    request: Request,
+    principal: Principal = _READ_AUTH,
+):
+    """Record a helpful/not-helpful vote against the turn's retrieval.
+
+    The repository copies the turn's stored chunk trail into the feedback row, so the
+    vote remains tied to the retrieval that produced the answer rather than only to the
+    conversation. A second vote for the same turn replaces the first.
+    """
+    services = _with_storage(request)
+    _record_or_404(services, conversation_id, principal.tenant_id)
+    try:
+        row = services.conversations.record_feedback(
+            conversation_id,
+            turn_id,
+            helpful=payload.helpful,
+            comment=payload.comment,
+            tenant_id=principal.tenant_id,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail="turn not found") from exc
+    return {"recorded": True, **row}
+
+
+@router.get("/{conversation_id}/feedback")
+def get_feedback(
+    conversation_id: str,
+    request: Request,
+    principal: Principal = _READ_AUTH,
+):
+    services = _with_storage(request)
+    _record_or_404(services, conversation_id, principal.tenant_id)
+    return {
+        "conversation_id": conversation_id,
+        "feedback": services.conversations.get_feedback(
+            conversation_id, tenant_id=principal.tenant_id
+        ),
+    }
+
+
+@router.get("/{conversation_id}/related")
+def get_related_incidents(
+    conversation_id: str,
+    request: Request,
+    principal: Principal = _READ_AUTH,
+):
+    """Incidents related to the latest turn by service/error-code overlap.
+
+    The score is computed from the last turn's stored chunk trail, so the sidebar
+    reflects the retrieval the answer was actually produced from. Current-turn
+    documents are excluded and results are scoped to the caller's tenant.
+    """
+    services = _with_storage(request)
+    _record_or_404(services, conversation_id, principal.tenant_id)
+    turns = services.conversations.get_turns(
+        conversation_id, tenant_id=principal.tenant_id
+    )
+    if not turns:
+        return {"conversation_id": conversation_id, "related": []}
+    last = turns[-1]
+    current_docs: set[str] = set()
+    services_seen: set[str] = set()
+    codes_seen: set[str] = set()
+    for chunk in last.chunks or []:
+        metadata = chunk.get("metadata") or {}
+        doc_id = str(chunk.get("doc_id") or metadata.get("doc_id") or "")
+        if doc_id:
+            current_docs.add(doc_id)
+        for value in metadata.get("services") or []:
+            if isinstance(value, str) and value:
+                services_seen.add(value)
+        for value in metadata.get("error_codes") or []:
+            if isinstance(value, str) and value:
+                codes_seen.add(value)
+
+    if not services_seen and not codes_seen:
+        return {"conversation_id": conversation_id, "related": []}
+
+    candidates: list[dict] = []
+    retriever = services.retriever
+    if retriever is None:
+        try:
+            services.ensure_runtime()
+            retriever = services.retriever
+        except Exception:  # noqa: BLE001 - related incidents are best-effort
+            retriever = None
+
+    query = " ".join(sorted(services_seen | codes_seen))
+    if retriever is not None and query:
+        filters = {}
+        if services_seen:
+            filters["services"] = sorted(services_seen)
+        try:
+            raw = retriever.retrieve(
+                query,
+                top_k=20,
+                filter=filters or None,
+                tenant_id=principal.tenant_id,
+            )
+        except Exception:  # noqa: BLE001 - related incidents are best-effort
+            raw = []
+        for hit in raw:
+            metadata = dict(getattr(hit, "metadata", None) or {})
+            doc_id = str(getattr(hit, "doc_id", "") or metadata.get("doc_id") or "")
+            if not doc_id or doc_id in current_docs:
+                continue
+            candidates.append(
+                {
+                    "doc_id": doc_id,
+                    "title": metadata.get("title") or doc_id,
+                    "services": [s for s in (metadata.get("services") or []) if isinstance(s, str)],
+                    "error_codes": [
+                        c for c in (metadata.get("error_codes") or []) if isinstance(c, str)
+                    ],
+                    "score": float(getattr(hit, "fused_score", 0.0) or 0.0),
+                }
+            )
+
+    grouped: dict[str, dict] = {}
+    for item in candidates:
+        doc_id = item["doc_id"]
+        overlap_services = sorted(set(item["services"]) & services_seen)
+        overlap_codes = sorted(set(item["error_codes"]) & codes_seen)
+        overlap = len(overlap_services) + len(overlap_codes)
+        if overlap <= 0:
+            continue
+        entry = grouped.get(doc_id)
+        if entry is None or item["score"] > entry["score"]:
+            grouped[doc_id] = {
+                "doc_id": doc_id,
+                "title": item["title"],
+                "services": overlap_services,
+                "error_codes": overlap_codes,
+                "overlap": overlap,
+                "score": item["score"],
+            }
+
+    related = sorted(
+        grouped.values(),
+        key=lambda row: (-row["overlap"], -row["score"], row["doc_id"]),
+    )[:5]
+    for row in related:
+        row.pop("score", None)
+    return {"conversation_id": conversation_id, "related": related}
 
 
 @router.get("/{conversation_id}/memory")

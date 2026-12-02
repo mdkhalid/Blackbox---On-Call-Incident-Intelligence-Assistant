@@ -26,6 +26,8 @@ class GraphState(TypedDict, total=False):
     rewrite_count: int
 
     answer: str
+    # Buffered provider deltas, emitted by the API only after ground check.
+    answer_deltas: list[str]
     claims: list[dict[str, Any]]
     ground_check: dict[str, Any]
 

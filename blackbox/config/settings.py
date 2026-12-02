@@ -8,6 +8,7 @@ import yaml
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from blackbox.aliases import configure_service_aliases
 from blackbox.iputils import Network, parse_trusted_networks
 
 # ---------- YAML tunables ----------
@@ -103,6 +104,9 @@ class RetrievalConfig(BaseModel):
 class GraphConfig(BaseModel):
     ground_check_min_overlap: float = 0.34
     direct_answers: bool = True
+    # Opt-in: buffer provider token deltas during generation, then emit them only
+    # after the ground check passes. Never streams unverified text.
+    stream_tokens: bool = False
 
     @field_validator("ground_check_min_overlap")
     @classmethod
@@ -247,6 +251,30 @@ class CostConfig(BaseModel):
         return v.strip().upper()
 
 
+class ServiceAliasConfig(BaseModel):
+    # Canonical service name -> additional spellings. The built-in defaults cover the
+    # seeded corpus; deployments can add their own services without a code change.
+    groups: dict[str, list[str]] = Field(default_factory=dict)
+
+
+class TemporalConfig(BaseModel):
+    # Turn natural-language windows ("this quarter", "past 90 days") into retrieval
+    # filters and a derived occurrence-count evidence chunk. Disable to keep retrieval
+    # strictly date-agnostic.
+    enabled: bool = True
+    # How many months back the occurrence counter looks when the query names no window.
+    default_lookback_months: int = 3
+    # Cap the number of distinct incidents the derived evidence text will enumerate.
+    max_occurrences: int = 20
+
+    @field_validator("default_lookback_months", "max_occurrences")
+    @classmethod
+    def positive(cls, v):
+        if v < 1:
+            raise ValueError("must be >= 1")
+        return v
+
+
 class RegionConfig(BaseModel):
     # How long a tenant's home-region lookup is cached in-process. The DB stays
     # authoritative; the cache only avoids a query per request.
@@ -264,6 +292,8 @@ class RegionConfig(BaseModel):
 
 class AppConfig(BaseModel):
     retrieval: RetrievalConfig = Field(default_factory=RetrievalConfig)
+    service_aliases: ServiceAliasConfig = Field(default_factory=ServiceAliasConfig)
+    temporal: TemporalConfig = Field(default_factory=TemporalConfig)
     region: RegionConfig = Field(default_factory=RegionConfig)
     cost: CostConfig = Field(default_factory=CostConfig)
     graph: GraphConfig = Field(default_factory=GraphConfig)
@@ -282,16 +312,20 @@ def load_app_config(settings: Settings) -> AppConfig:
         if alt.exists():
             path = alt
         else:
-            return AppConfig()
+            config = AppConfig()
+            configure_service_aliases(config.service_aliases.groups)
+            return config
     try:
         with path.open("r", encoding="utf-8") as f:
             raw = yaml.safe_load(f) or {}
     except yaml.YAMLError as e:
         raise ValueError(f"invalid config yaml: {e}") from e
     try:
-        return AppConfig(**raw)
+        config = AppConfig(**raw)
     except ValidationError as e:
         raise ValueError(str(e)) from e
+    configure_service_aliases(config.service_aliases.groups)
+    return config
 
 
 # ---------- Env settings ----------
@@ -432,6 +466,9 @@ class Settings(BaseSettings):
     tenant_budget_usd_per_day: float = Field(
         default=0.0, alias="TENANT_BUDGET_USD_PER_DAY"
     )
+    # When Redis quota backend fails: true preserves availability, false enforces hard
+    # fail-closed for stricter cost/security control.
+    tenant_quota_fail_open: bool = Field(default=True, alias="TENANT_QUOTA_FAIL_OPEN")
 
     # Global per-tenant concurrency: a Redis counter shared by every replica. When
     # false (or Redis is unreachable) each pod enforces the limit locally.

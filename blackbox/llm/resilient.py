@@ -10,9 +10,10 @@ import random
 import threading
 import time
 import weakref
+from collections.abc import AsyncIterator
 from typing import Any
 
-from blackbox.llm.base import LLMResponse
+from blackbox.llm.base import LLMResponse, LLMStreamEvent
 
 
 class LLMUnavailable(RuntimeError):
@@ -178,3 +179,68 @@ class ResilientLLMProvider:
             semaphore.release()
 
         raise LLMUnavailable("LLM call failed")  # pragma: no cover
+
+    async def astream(
+        self,
+        *,
+        system: str,
+        prompt: str,
+        model: str | None = None,
+        temperature: float = 0.0,
+        max_tokens: int = 512,
+        json_mode: bool = False,
+    ) -> AsyncIterator[LLMStreamEvent]:
+        """Stream with concurrency/breaker guardrails.
+
+        Retries are only attempted before the first delta is emitted; once output has
+        started, retrying would duplicate or corrupt a buffered answer.
+        """
+        if not self.breaker.allow():
+            raise LLMUnavailable("LLM circuit breaker is open")
+
+        stream_fn = getattr(self.provider, "astream", None)
+        if stream_fn is None:
+            response = await self.acomplete(
+                system=system,
+                prompt=prompt,
+                model=model,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                json_mode=json_mode,
+            )
+            if response.text:
+                yield LLMStreamEvent(delta=response.text)
+            yield LLMStreamEvent(response=response)
+            return
+
+        semaphore = self._async_semaphore()
+        try:
+            await asyncio.wait_for(semaphore.acquire(), timeout=self.timeout_s)
+        except TimeoutError as exc:
+            raise LLMUnavailable("LLM concurrency limit reached") from exc
+
+        try:
+            for attempt in range(self.max_retries + 1):
+                started = False
+                try:
+                    async for event in stream_fn(
+                        system=system,
+                        prompt=prompt,
+                        model=model,
+                        temperature=temperature,
+                        max_tokens=max_tokens,
+                        json_mode=json_mode,
+                    ):
+                        if event.delta:
+                            started = True
+                        yield event
+                    self.breaker.record_success()
+                    return
+                except Exception:
+                    if started or attempt >= self.max_retries:
+                        self.breaker.record_failure()
+                        raise
+                    delay = self.backoff_s * (2**attempt)
+                    await asyncio.sleep(delay + random.uniform(0, 0.05))
+        finally:
+            semaphore.release()
