@@ -4,6 +4,7 @@ from __future__ import annotations
 import pytest
 
 from blackbox.api.quotas import RedisTenantQuotaLimiter
+from blackbox.api.rate_limit import RedisRateLimiter
 from blackbox.graph.output_guard import scrub_secrets
 
 
@@ -68,3 +69,22 @@ async def test_quota_fail_open_preserves_availability():
     allowed, reason, _ = await limiter.check("tenant-a")
     assert allowed is True
     assert reason == ""
+class _BrokenRateRedis:
+    async def incr(self, key):
+        raise RuntimeError("redis down")
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_fail_closed_returns_retry_after():
+    limiter = RedisRateLimiter(_BrokenRateRedis(), fail_open=False)
+    allowed, retry_after = await limiter.check("client-a", limit=5, window_s=1.0)
+    assert allowed is False
+    assert retry_after == 30
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_fail_open_preserves_availability():
+    limiter = RedisRateLimiter(_BrokenRateRedis(), fail_open=True)
+    allowed, retry_after = await limiter.check("client-a", limit=5, window_s=1.0)
+    assert allowed is True
+    assert retry_after == 0

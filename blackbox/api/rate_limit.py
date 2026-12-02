@@ -48,13 +48,14 @@ class LocalRateLimiter:
 class RedisRateLimiter:
     """Fixed-window counter shared by all pods.
 
-    `INCR` is atomic; the first increment sets the expiry. A Redis failure returns "allowed"
-    so a cache outage cannot take chat down.
+    `INCR` is atomic; the first increment sets the expiry. On Redis failure the limiter
+    can fail open for availability or fail closed for stricter abuse control.
     """
 
-    def __init__(self, client, *, prefix: str = "bb:rl:") -> None:
+    def __init__(self, client, *, prefix: str = "bb:rl:", fail_open: bool = True) -> None:
         self.client = client
         self.prefix = prefix
+        self.fail_open = fail_open
 
     async def check(
         self, key: str, *, limit: int, window_s: float
@@ -69,9 +70,11 @@ class RedisRateLimiter:
                 ttl = await self.client.ttl(full_key)
                 return False, max(1, int(ttl) if ttl and ttl > 0 else 1)
             return True, 0
-        except Exception as exc:  # noqa: BLE001 - rate limiting fails open
+        except Exception as exc:  # noqa: BLE001 - rate limiter backend policy
             logger.warning("rate_limit_backend_failed", error=str(exc))
-            return True, 0
+            if self.fail_open:
+                return True, 0
+            return False, 30
 
 
 async def build_rate_limiter(settings, config, fallback: RateLimiter) -> RateLimiter:
@@ -85,7 +88,7 @@ async def build_rate_limiter(settings, config, fallback: RateLimiter) -> RateLim
         )
         await asyncio.wait_for(client.ping(), timeout=config.redis.timeout_ms / 1000)
         logger.info("rate_limiter_backend", backend="redis")
-        return RedisRateLimiter(client)
+        return RedisRateLimiter(client, fail_open=settings.rate_limit_fail_open)
     except Exception as exc:  # noqa: BLE001 - local fallback
         logger.warning("rate_limiter_redis_unavailable", error=str(exc), fallback="local")
         return fallback

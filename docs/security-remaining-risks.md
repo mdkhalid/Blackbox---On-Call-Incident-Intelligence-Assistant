@@ -10,9 +10,9 @@ This document tracks known security/cost-control risks that are **not fully elim
 
 ## 2. Quota/rate limiter fail-open behavior
 
-- **Risk**: Redis-backed rate limiting fails open on backend errors. Tenant quotas can also fail open when `TENANT_QUOTA_FAIL_OPEN=true` (default), preserving availability but allowing cost/abuse overrun during backend outages.
-- **Current controls**: local fallbacks where possible; Redis quota backend supports `TENANT_QUOTA_FAIL_OPEN=false` for fail-closed behavior; warnings logged on backend failures.
-- **Next actions**: decide prod policy per environment (availability vs strict cost/security). For strict environments, set `TENANT_QUOTA_FAIL_OPEN=false` and add alerting/runbooks for quota backend outages. Consider a similar explicit fail-open/fail-closed option for rate limiting.
+- **Risk**: Redis-backed rate limiting and tenant quotas can fail open on backend errors (defaults preserve availability), allowing abuse/cost overrun during backend outages.
+- **Current controls**: local fallbacks where possible; Redis quota backend supports `TENANT_QUOTA_FAIL_OPEN=false`; Redis rate limiter supports `RATE_LIMIT_FAIL_OPEN=false`; warnings logged on backend failures.
+- **Next actions**: decide prod policy per environment (availability vs strict cost/security). For strict environments, set fail-closed flags and add alerting/runbooks for backend outages. Consider fail-closed behavior for other shared-backend controls as needed.
 
 ## 3. Post-hoc quota accounting can overshoot
 

@@ -469,6 +469,9 @@ class Settings(BaseSettings):
     # When Redis quota backend fails: true preserves availability, false enforces hard
     # fail-closed for stricter cost/security control.
     tenant_quota_fail_open: bool = Field(default=True, alias="TENANT_QUOTA_FAIL_OPEN")
+    # Same tradeoff for request rate limiting: availability by default, fail-closed
+    # when strict abuse control is more important than availability during Redis outages.
+    rate_limit_fail_open: bool = Field(default=True, alias="RATE_LIMIT_FAIL_OPEN")
 
     # Global per-tenant concurrency: a Redis counter shared by every replica. When
     # false (or Redis is unreachable) each pod enforces the limit locally.

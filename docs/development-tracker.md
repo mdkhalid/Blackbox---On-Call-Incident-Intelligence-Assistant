@@ -680,6 +680,7 @@ Append one row per merged PR or meaningful local milestone. Do not delete histor
 | 2026-12-02 | Bonus: related-incidents sidebar ranked by entity overlap from the last turn's retrieval, with tenant scoping and current-doc exclusion (§12.5) | ✅ | local |
 | 2026-12-02 | Bonus: opt-in provider token streaming (`astream`) buffered until after ground check; verified answer tokens emitted over SSE (§12.5) | ✅ | local |
 | 2026-12-02 | Security hardening: `PII_REDACTION_ENABLED` now drives structlog redaction for PII/secrets, defense-in-depth answer scrubbing in chat route, broader secret patterns, configurable `TENANT_QUOTA_FAIL_OPEN` for quota backend failures | ✅ | local |
+| 2026-12-02 | Security hardening: configurable `RATE_LIMIT_FAIL_OPEN` for Redis rate-limit backend failures; updated remaining-risks doc | ✅ | local |
 
 ## 12. Remaining work (pick-up list)
 
