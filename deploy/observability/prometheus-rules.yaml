@@ -130,6 +130,30 @@ groups:
             {{ $value }} pending jobs. Check the worker deployment, KEDA scaling and
             job failures (job status endpoints / worker logs).
 
+      - alert: BlackboxSharedBackendFailingClosed
+        expr: sum by (component) (increase(blackbox_shared_backend_failures_total{policy="fail_closed"}[5m])) > 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Shared backend {{ $labels.component }} is failing closed.
+          description: >-
+            Requests are being rejected because a shared Redis-backed control is
+            unavailable and configured strict. Restore Redis or temporarily switch the
+            component's *_FAIL_OPEN setting only with explicit approval.
+
+      - alert: BlackboxSharedBackendFailingOpen
+        expr: sum by (component) (increase(blackbox_shared_backend_failures_total{policy="fail_open"}[10m])) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Shared backend {{ $labels.component }} is failing open.
+          description: >-
+            A shared backend is unavailable and the service is preserving availability.
+            Cost/abuse controls may be degraded; restore the backend and review quota/rate
+            policy.
+
       - alert: BlackboxNoSseTraffic
         # A busy service with zero active streams for ten minutes is more likely a
         # scrape/ingress problem than a genuinely idle product; treat it as a signal,

@@ -22,7 +22,7 @@ Last updated: 2026-12-02
 | Item | State |
 |---|---|
 | Original assignment phases 0–9 | ✅ complete |
-| Tests | 687 collected (675 passing, 12 skipped: live-cluster OpenSearch + opt-in Postgres/Redis), `ruff` clean, `mypy` clean, coverage 84% (gate 80%) |
+| Tests | 690 collected (678 passing, 12 skipped: live-cluster OpenSearch + opt-in Postgres/Redis), `ruff` clean, `mypy` clean, coverage 84% (gate 80%) |
 | Runtime | FastAPI + SSE, LangGraph corrective RAG, three-layer memory, trace viewer |
 | Auth | JWT/RBAC + tenant-scoped conversations implemented; dev-disabled by default |
 | Retrieval | local Chroma + in-process BM25 (single node) behind the `SparseStore` protocol |
@@ -684,6 +684,7 @@ Append one row per merged PR or meaningful local milestone. Do not delete histor
 | 2026-12-03 | Cost control: conservative quota preflight with per-turn caps, settle-on-every-exit accounting and overshoot metrics; alias double-expansion regression fixed | ✅ | local |
 | 2026-12-03 | Guardrails: normalised injection detection for user input and retrieved evidence, per-chunk evidence flags in trace/metrics, evasion tests | ✅ | local |
 | 2026-12-03 | Redaction: broader PII/secret patterns, stdlib log-record filter and `safe_log_value` helper with tests | ✅ | local |
+| 2026-12-03 | Prod policy: strict shared-backend defaults in prod+Redis, failure metrics/alerts, VPS deploy kit, shared-backend runbook | ✅ | local |
 
 ### 12.7 Cost control — quota overshoot (2026-12-03)
 
@@ -705,10 +706,17 @@ Append one row per merged PR or meaningful local milestone. Do not delete histor
 - [x] `PII_REDACTION_ENABLED` installs a stdlib `LogRecord` filter on root/handlers as well as the structlog processor; `safe_log_value` provides key-aware redaction for callers outside structlog.
 - [x] Tests: `tests/test_redaction.py`, including nested containers and third-party-style log records.
 
+### 12.10 Production policy and free-VPS deployment (2026-12-03)
+
+- [x] `ENV=prod` + Redis configured defaults unset `TENANT_QUOTA_FAIL_OPEN` / `RATE_LIMIT_FAIL_OPEN` to strict; explicit env values still win.
+- [x] `blackbox_shared_backend_failures_total{component,policy}` records rate-limit/quota backend failures; Prometheus alerts cover fail-closed and fail-open degradation.
+- [x] Runbook: `docs/shared-backend-failure-runbook.md`. Free-VPS path: `deploy/vps/README.md` with compose-based deploy, backup, update, and security checklist; prod compose example includes explicit strict flags.
+- [x] Dev defaults unchanged; existing tests updated/added.
+
 ## 12. Remaining work (pick-up list)
 
 Before the 2026-12-03 slice: `e1ebb70` (fail-closed rate limiting). Everything code-doable through Phase 5, §12.4, §12.5
-and §12.7–§12.9 is in the repository; the items below need infrastructure, credentials, or a
+and §12.7–§12.10 is in the repository; the items below need infrastructure, credentials, or a
 decision. Each one states the blocker and the "done when" so the next session can start
 without re-deriving context.
 

@@ -175,7 +175,7 @@ python -m venv .venv
 source .venv/bin/activate            # Windows: .\.venv\Scripts\Activate.ps1
 pip install -e ".[dev,rag,db]"
 
-pytest -q                            # 687 tests (675 passing, 12 skipped)
+pytest -q                            # 690 tests (678 passing, 12 skipped)
 uvicorn blackbox.main:app --reload
 ```
 
@@ -244,8 +244,9 @@ docker compose -f deploy/compose/docker-compose.prod.yml \
 
 The migration runs as its own service before any API replica starts, the API has no public
 port (the edge load balances), and `/health/ready` gates traffic per dependency. Kubernetes
-keeps the Helm chart; AWS users can keep the optional Terraform reference. Nothing in the
-Compose path requires AWS.
+keeps the Helm chart; AWS users can keep the optional Terraform reference. For a free-tier
+or small VPS, see [`deploy/vps/README.md`](deploy/vps/README.md) — same Compose stack, no
+cloud account required.
 
 ## Production quick start
 
@@ -613,7 +614,7 @@ python -m blackbox.eval.groundedness_eval --write
 
 ## Tests
 
-687 tests collected (675 passing, 12 skipped without a live OpenSearch cluster or the opt-in
+690 tests collected (678 passing, 12 skipped without a live OpenSearch cluster or the opt-in
 Postgres/Redis suites), `ruff` clean, `mypy` clean, coverage 84% (gate 80%). Retrieval,
 graph, memory, cache and API tests run against a small in-file
 corpus with a deterministic hashing embedder and the offline LLM provider, so they need no

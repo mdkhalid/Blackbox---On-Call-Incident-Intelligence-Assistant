@@ -15,6 +15,7 @@ from datetime import UTC, datetime
 from typing import Protocol
 
 from blackbox.logging_setup import get_logger
+from blackbox.observability.metrics import record_shared_backend_failure
 
 logger = get_logger(__name__)
 
@@ -159,7 +160,12 @@ class RedisTenantQuotaLimiter:
                 return False, "budget_usd", _seconds_until_utc_midnight()
             return True, "", 0
         except Exception as exc:  # noqa: BLE001 - quota backend policy
-            logger.warning("tenant_quota_backend_failed", error=str(exc))
+            record_shared_backend_failure("tenant_quota", fail_open=self.fail_open)
+            logger.warning(
+                "tenant_quota_backend_failed",
+                error=str(exc),
+                fail_open=self.fail_open,
+            )
             if self.fail_open:
                 return True, "", 0
             return False, "quota_backend_unavailable", 30
@@ -187,7 +193,12 @@ class RedisTenantQuotaLimiter:
             if cost_usd > 0:
                 await self.client.expire(cost_key, ttl, nx=True)
         except Exception as exc:
-            logger.warning("tenant_quota_record_failed", error=str(exc))
+            record_shared_backend_failure("tenant_quota", fail_open=self.fail_open)
+            logger.warning(
+                "tenant_quota_record_failed",
+                error=str(exc),
+                fail_open=self.fail_open,
+            )
             if not self.fail_open:
                 raise
 

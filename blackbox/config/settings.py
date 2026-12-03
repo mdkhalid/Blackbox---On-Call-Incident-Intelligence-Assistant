@@ -466,16 +466,16 @@ class Settings(BaseSettings):
     tenant_budget_usd_per_day: float = Field(
         default=0.0, alias="TENANT_BUDGET_USD_PER_DAY"
     )
-    # When Redis quota backend fails: true preserves availability, false enforces hard
-    # fail-closed for stricter cost/security control.
+    # Shared Redis backend failure policy. In prod, when Redis is configured and a
+    # flag is not explicitly set, these default to strict (fail closed) to avoid
+    # silent cost/abuse overrun during backend outages. Set explicitly to true only
+    # when availability is more important than that risk.
     tenant_quota_fail_open: bool = Field(default=True, alias="TENANT_QUOTA_FAIL_OPEN")
+    rate_limit_fail_open: bool = Field(default=True, alias="RATE_LIMIT_FAIL_OPEN")
     # Conservative preflight: reject a turn when the remaining daily quota cannot cover
     # its worst-case usage, and cap the turn to the headroom it was admitted with.
     # Turning this off restores the old check-before/record-after behaviour.
     quota_preflight_enabled: bool = Field(default=True, alias="QUOTA_PREFLIGHT_ENABLED")
-    # Same tradeoff for request rate limiting: availability by default, fail-closed
-    # when strict abuse control is more important than availability during Redis outages.
-    rate_limit_fail_open: bool = Field(default=True, alias="RATE_LIMIT_FAIL_OPEN")
 
     # Global per-tenant concurrency: a Redis counter shared by every replica. When
     # false (or Redis is unreachable) each pod enforces the limit locally.
@@ -637,6 +637,19 @@ class Settings(BaseSettings):
     def trusted_proxy_networks(self) -> list[Network]:
         """Parsed trusted proxy networks."""
         return parse_trusted_networks(self.trusted_proxy_cidrs.split(","))
+
+    @model_validator(mode="after")
+    def apply_prod_backend_policy(self):
+        """Prod defaults to strict shared-backend failure for cost/abuse controls.
+
+        Operators can still opt into availability by setting the flag explicitly.
+        """
+        if self.env == "prod" and self.redis_url:
+            if "tenant_quota_fail_open" not in self.model_fields_set:
+                self.tenant_quota_fail_open = False
+            if "rate_limit_fail_open" not in self.model_fields_set:
+                self.rate_limit_fail_open = False
+        return self
 
     @model_validator(mode="after")
     def validate_provider_key(self):

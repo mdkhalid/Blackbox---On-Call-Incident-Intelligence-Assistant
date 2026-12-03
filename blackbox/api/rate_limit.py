@@ -11,6 +11,7 @@ from collections import defaultdict, deque
 from typing import Protocol
 
 from blackbox.logging_setup import get_logger
+from blackbox.observability.metrics import record_shared_backend_failure
 
 logger = get_logger(__name__)
 
@@ -71,7 +72,12 @@ class RedisRateLimiter:
                 return False, max(1, int(ttl) if ttl and ttl > 0 else 1)
             return True, 0
         except Exception as exc:  # noqa: BLE001 - rate limiter backend policy
-            logger.warning("rate_limit_backend_failed", error=str(exc))
+            record_shared_backend_failure("rate_limit", fail_open=self.fail_open)
+            logger.warning(
+                "rate_limit_backend_failed",
+                error=str(exc),
+                fail_open=self.fail_open,
+            )
             if self.fail_open:
                 return True, 0
             return False, 30

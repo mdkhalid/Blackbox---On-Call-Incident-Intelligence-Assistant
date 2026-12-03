@@ -17,7 +17,7 @@ this directory.
 | Requirement | Why | Notes |
 |---|---|---|
 | **PostgreSQL 16** | Conversations, turns, traces, tenant-region map, RLS | Managed service recommended |
-| **Redis 7** | Shared rate limit, idempotency, quotas, concurrency slots, job queue | `maxmemory-policy=noeviction` |
+| **Redis 7** | Shared rate limit, idempotency, quotas, concurrency slots, job queue | `maxmemory-policy=noeviction`; in prod, rate/quota backend failures default to strict |
 | **LLM provider key** | Generation, grading, rewrite | `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`; prod refuses to start without it |
 | **Auth material** | Bearer tokens with a tenant | `AUTH_JWT_SECRET` (HS256) **or** `AUTH_JWKS_URL` + issuer/audience (OIDC) |
 | **TLS edge / reverse proxy** | Public entry, SSE must not be buffered | Compose ships Caddy; Helm ships an SSE-correct Ingress |
@@ -329,5 +329,7 @@ python scripts/smoke_probe.py --base-url "$BASE"
 ```
 
 For the Kubernetes deployment, `deploy/probes/synthetic-probe-cronjob.yaml` runs the probe on
-a schedule. For failure drills and failover, see `docs/on-call-runbook.md`,
-`docs/failover-runbook.md` and `docs/tenant-move-runbook.md`.
+a schedule. For a plain/free-tier VM, use [`deploy/vps/README.md`](../deploy/vps/README.md).
+For failure drills and failover, see `docs/on-call-runbook.md`,
+`docs/shared-backend-failure-runbook.md`, `docs/failover-runbook.md` and
+`docs/tenant-move-runbook.md`.

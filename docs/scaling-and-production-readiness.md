@@ -26,7 +26,7 @@ The current application is a correct, measured, single-process corrective-RAG se
 - FastAPI + SSE, LangGraph, three-layer memory, hybrid retrieval, trace viewer and eval harness.
 - Local Chroma for dense vectors; in-process BM25; Redis-shared rate limits and Postgres
   advisory turn locks; JWT/RBAC with tenant-scoped conversations.
-- 687 collected tests (675 passing, 12 skipped), deterministic offline fallbacks,
+- 690 collected tests (678 passing, 12 skipped), deterministic offline fallbacks,
   Postgres/SQLite conversation store.
 
 It is suitable for a demo or a small internal team and is now production-shaped as a

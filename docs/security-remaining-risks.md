@@ -8,11 +8,12 @@ This document tracks known security/cost-control risks that are **not fully elim
 - **Current controls**: `PII_REDACTION_ENABLED` (default `true`) drives both the structlog processor and a stdlib `LogRecord` filter installed on root loggers/handlers, so third-party libraries are covered too. `blackbox/pii.py` now masks emails, IPv4, Bearer/Basic headers, provider keys, JWTs, AWS/Google keys, private-key blocks and database-URL passwords; `safe_log_value` is the key-aware helper for fields assembled outside structlog. Output scrubbing and chat-route scrubbing before persist/emit are unchanged.
 - **Next actions**: extend patterns only with tests that show legitimate incident text stays intact; audit new log call sites for high-risk field names; consider an allowlist for fields emitted by high-risk endpoints.
 
-## 2. Quota/rate limiter fail-open behavior
+## 2. Shared-backend fail-open/fail-closed policy (mitigated 2026-12-03)
 
-- **Risk**: Redis-backed rate limiting and tenant quotas can fail open on backend errors (defaults preserve availability), allowing abuse/cost overrun during backend outages.
-- **Current controls**: local fallbacks where possible; Redis quota backend supports `TENANT_QUOTA_FAIL_OPEN=false`; Redis rate limiter supports `RATE_LIMIT_FAIL_OPEN=false`; warnings logged on backend failures.
-- **Next actions**: decide prod policy per environment (availability vs strict cost/security). For strict environments, set fail-closed flags and add alerting/runbooks for backend outages. Consider fail-closed behavior for other shared-backend controls as needed.
+- **Risk**: Redis-backed rate limiting and tenant quotas can fail open on backend errors, allowing abuse/cost overrun during backend outages.
+- **Current controls**: in `ENV=prod` with Redis configured, unset `TENANT_QUOTA_FAIL_OPEN` / `RATE_LIMIT_FAIL_OPEN` default to **strict** (fail closed). Operators can explicitly set them to `true` for availability-first environments. Backend failures increment `blackbox_shared_backend_failures_total{component,policy}`, logs include `fail_open`, and Prometheus rules alert on fail-closed and fail-open degradation. Runbook: [`docs/shared-backend-failure-runbook.md`](shared-backend-failure-runbook.md). VPS/compose prod example sets both flags explicitly.
+- **Remaining risk**: concurrency admission and cache idempotency helpers still prefer availability on some Redis failures; flipping controls to fail-open during an incident is an operator decision that needs spend/abuse review.
+- **Next actions**: review cache-idempotency failure policy for strict environments; add dashboards for `blackbox_shared_backend_failures_total`; rehearse Redis outage on staging/VPS.
 
 ## 3. Post-hoc quota accounting can overshoot (mitigated 2026-12-03)
 

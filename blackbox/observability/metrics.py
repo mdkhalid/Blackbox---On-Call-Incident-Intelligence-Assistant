@@ -353,6 +353,11 @@ INJECTION_FLAGS = _counter(
     "Prompt-injection heuristic matches by source (user, evidence) and label.",
     ("source", "label"),
 )
+SHARED_BACKEND_FAILURES = _counter(
+    "blackbox_shared_backend_failures_total",
+    "Shared backend failures by component and failure policy outcome.",
+    ("component", "policy"),
+)
 
 _STAGE_NAMES = {
     "dense_ms": "dense",
@@ -426,6 +431,12 @@ def record_dependency_states(states: dict[str, str]) -> None:
 
 def record_injection_flags(source: str, label: str) -> None:
     INJECTION_FLAGS.inc(source=source, label=label)
+
+
+def record_shared_backend_failure(component: str, *, fail_open: bool) -> None:
+    SHARED_BACKEND_FAILURES.inc(
+        component=component, policy="fail_open" if fail_open else "fail_closed"
+    )
 
 
 def record_quota_rejection(reason: str) -> None:
