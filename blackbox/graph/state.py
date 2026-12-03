@@ -40,6 +40,10 @@ class GraphState(TypedDict, total=False):
     injection_flags: list[str]
 
     llm_calls: int
+    # Per-turn caps derived from the day's remaining quota. Zero means "not set" and
+    # falls back to the configured guardrails (e.g. for graph calls outside the API).
+    call_cap: int
+    token_cap: int
     usage: dict[str, int]
     timings: dict[str, float]
 
@@ -55,6 +59,8 @@ def initial_state(
     budget: dict[str, Any] | None = None,
     injection_flags: list[str] | None = None,
     tenant_id: str | None = None,
+    call_cap: int | None = None,
+    token_cap: int | None = None,
 ) -> GraphState:
     from blackbox.ingestion.models import DEFAULT_TENANT
 
@@ -73,6 +79,8 @@ def initial_state(
         grade_history=[],
         rewrite_count=0,
         llm_calls=0,
+        call_cap=max(0, int(call_cap or 0)),
+        token_cap=max(0, int(token_cap or 0)),
         usage={"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
         timings={},
         trace=[],

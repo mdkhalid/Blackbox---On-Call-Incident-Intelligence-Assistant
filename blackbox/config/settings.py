@@ -469,6 +469,10 @@ class Settings(BaseSettings):
     # When Redis quota backend fails: true preserves availability, false enforces hard
     # fail-closed for stricter cost/security control.
     tenant_quota_fail_open: bool = Field(default=True, alias="TENANT_QUOTA_FAIL_OPEN")
+    # Conservative preflight: reject a turn when the remaining daily quota cannot cover
+    # its worst-case usage, and cap the turn to the headroom it was admitted with.
+    # Turning this off restores the old check-before/record-after behaviour.
+    quota_preflight_enabled: bool = Field(default=True, alias="QUOTA_PREFLIGHT_ENABLED")
     # Same tradeoff for request rate limiting: availability by default, fail-closed
     # when strict abuse control is more important than availability during Redis outages.
     rate_limit_fail_open: bool = Field(default=True, alias="RATE_LIMIT_FAIL_OPEN")

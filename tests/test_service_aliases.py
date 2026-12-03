@@ -51,6 +51,11 @@ def test_expand_rewrites_whole_tokens_only():
     assert "checkoutservice" in expanded
 
 
+def test_expand_does_not_rewrite_a_canonical_name_again():
+    assert expand_service_aliases("checkout-service") == "checkout-service"
+    assert _services("checkout-service was involved") == ["checkout-service"]
+
+
 def test_unknown_service_is_returned_trimmed():
     assert canonical_service("  billing-service ") == "billing-service"
 

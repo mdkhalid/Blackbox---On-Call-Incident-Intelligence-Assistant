@@ -3,6 +3,7 @@ import time
 
 import pytest
 
+from blackbox.aliases import expand_service_aliases
 from blackbox.config.settings import AppConfig, GuardrailsConfig, RetrievalConfig
 from blackbox.graph.build import build_graph, run_graph, stream_graph_events
 from blackbox.graph.nodes import GraphDeps, retrieve_node
@@ -167,10 +168,13 @@ async def test_retrieve_node_takes_the_timings_of_its_own_call(graph_config, set
         config=graph_config,
         settings=settings,
     )
+    # The retriever sees the alias-expanded query; the marker proves the timings came
+    # from this call rather than from a shared instance-level field.
+    expanded = expand_service_aliases("checkout connection pool exhaustion")
     out = await retrieve_node({"query": "checkout connection pool exhaustion"}, deps)
-    assert out["timings"]["marker"] == "checkout connection pool exhaustion"
+    assert out["timings"]["marker"] == expanded
     assert out["timings"]["dense_ms"] == 1.0
-    assert out["chunks"][0]["chunk_id"] == "checkout connection pool exhaustion::0"
+    assert out["chunks"][0]["chunk_id"] == f"{expanded}::0"
 
 
 async def test_graph_honest_failure_after_rewrite_cap(graph_retriever, graph_config, settings):

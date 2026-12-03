@@ -1,3 +1,4 @@
+import asyncio
 import json
 import re
 
@@ -459,3 +460,71 @@ def test_the_real_prompt_never_exceeds_the_input_ceiling(api_client, api_service
     assert report["prompt_tokens"] <= budget.total_cap_tokens - budget.output_headroom_tokens
     assert not report["over_cap"]
     assert report["input_cap"] == budget.total_cap_tokens - budget.output_headroom_tokens
+
+
+# ---- preflight quota admission ----
+
+
+def test_quota_preflight_rejects_turn_without_headroom(api_client, api_services):
+    api_services.settings.tenant_quota_enabled = True
+    api_services.settings.tenant_quota_tokens_per_day = 100
+
+    response = api_client.post("/api/chat", json={"message": "hello"})
+
+    assert response.status_code == 429
+    assert "tokens" in response.json()["detail"]
+
+
+def test_quota_preflight_records_usage_on_a_completed_turn(api_client, api_services):
+    api_services.settings.tenant_quota_enabled = True
+    api_services.settings.tenant_quota_tokens_per_day = 200_000
+    api_services.settings.tenant_quota_llm_calls_per_day = 100
+
+    _events, final = chat(
+        api_client, "What caused ERR_POOL_EXHAUSTED in checkout-service?"
+    )
+
+    assert final["status"] == "answered"
+    quota = asyncio.run(api_services.ensure_tenant_quota())
+    snapshot = asyncio.run(quota.snapshot("default"))
+    assert snapshot.tokens == final["usage"]["total_tokens"]
+    assert snapshot.llm_calls >= 1
+
+
+def test_quota_settles_usage_when_persistence_fails(
+    tmp_path, vectorstore, settings, monkeypatch
+):
+    services = _make_services(tmp_path, vectorstore, settings, FakeLLMProvider())
+    services.settings.tenant_quota_enabled = True
+    services.settings.tenant_quota_tokens_per_day = 200_000
+
+    def _fail(*args, **kwargs):
+        raise RuntimeError("db write failed")
+
+    monkeypatch.setattr(services.conversations, "record_turn", _fail)
+    client = TestClient(create_app(settings, services=services))
+
+    response = client.post(
+        "/api/chat", json={"message": "What caused ERR_POOL_EXHAUSTED?"}
+    )
+
+    assert response.status_code == 200
+    assert any(event["event"] == "error" for event in parse_sse(response.text))
+    quota = asyncio.run(services.ensure_tenant_quota())
+    snapshot = asyncio.run(quota.snapshot("default"))
+    assert snapshot.tokens > 0
+
+
+def test_quota_preflight_caps_a_turn_to_remaining_calls(api_client, api_services):
+    api_services.settings.tenant_quota_enabled = True
+    api_services.settings.tenant_quota_tokens_per_day = 200_000
+    api_services.settings.tenant_quota_llm_calls_per_day = 1
+
+    _events, final = chat(
+        api_client, "What caused ERR_POOL_EXHAUSTED in checkout-service?"
+    )
+
+    # With one call of headroom the grade node may spend it; the generate node must
+    # stop rather than spend a second one.
+    assert final["status"] == "honest_failure"
+    assert final["usage"]["total_tokens"] >= 0

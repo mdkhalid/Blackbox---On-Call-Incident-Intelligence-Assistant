@@ -543,7 +543,22 @@ def _failure_reason(state: GraphState) -> str:
 
 
 def _over_budget(state: GraphState, deps: GraphDeps) -> bool:
-    return int(state.get("llm_calls", 0)) >= deps.config.guardrails.max_llm_calls_per_turn
+    """Stop before the next LLM call when either per-turn cap is exhausted.
+
+    The API derives these caps from the tenant's remaining daily quota, so this is the
+    mid-turn cancellation point: a turn cannot keep spending after the budget it was
+    admitted with has run out. Direct graph callers with no caps keep the configured
+    guardrail limit.
+    """
+    call_cap = int(state.get("call_cap") or 0) or int(
+        deps.config.guardrails.max_llm_calls_per_turn
+    )
+    if int(state.get("llm_calls", 0)) >= call_cap:
+        return True
+    token_cap = int(state.get("token_cap") or 0)
+    return bool(token_cap) and int(
+        (state.get("usage") or {}).get("total_tokens", 0)
+    ) >= token_cap
 
 
 def _cap_payload(node: str) -> dict:

@@ -22,7 +22,7 @@ Last updated: 2026-12-02
 | Item | State |
 |---|---|
 | Original assignment phases 0–9 | ✅ complete |
-| Tests | 608 collected (596 passing, 12 skipped: live-cluster OpenSearch + opt-in Postgres/Redis), `ruff` clean, `mypy` clean, coverage 83.5% (gate 80%) |
+| Tests | 664 collected (652 passing, 12 skipped: live-cluster OpenSearch + opt-in Postgres/Redis), `ruff` clean, `mypy` clean, coverage 84% (gate 80%) |
 | Runtime | FastAPI + SSE, LangGraph corrective RAG, three-layer memory, trace viewer |
 | Auth | JWT/RBAC + tenant-scoped conversations implemented; dev-disabled by default |
 | Retrieval | local Chroma + in-process BM25 (single node) behind the `SparseStore` protocol |
@@ -681,13 +681,21 @@ Append one row per merged PR or meaningful local milestone. Do not delete histor
 | 2026-12-02 | Bonus: opt-in provider token streaming (`astream`) buffered until after ground check; verified answer tokens emitted over SSE (§12.5) | ✅ | local |
 | 2026-12-02 | Security hardening: `PII_REDACTION_ENABLED` now drives structlog redaction for PII/secrets, defense-in-depth answer scrubbing in chat route, broader secret patterns, configurable `TENANT_QUOTA_FAIL_OPEN` for quota backend failures | ✅ | local |
 | 2026-12-02 | Security hardening: configurable `RATE_LIMIT_FAIL_OPEN` for Redis rate-limit backend failures; updated remaining-risks doc | ✅ | local |
+| 2026-12-03 | Cost control: conservative quota preflight with per-turn caps, settle-on-every-exit accounting and overshoot metrics; alias double-expansion regression fixed | ✅ | local |
+
+### 12.7 Cost control — quota overshoot (2026-12-03)
+
+- [x] `QUOTA_PREFLIGHT_ENABLED` (default `true`): admit a turn only when the daily token/call/dollar headroom covers a worst-case estimate priced from config.
+- [x] The plan's call/token caps travel in `GraphState` and are enforced before each LLM call; a turn stops rather than spending past its admitted budget.
+- [x] Usage is recorded once on success, error and client disconnect; `blackbox_quota_overshoot_total`, `blackbox_quota_preflight_rejections_total` and `blackbox_tenant_quota_used` expose the outcome.
+- [x] Tests: `tests/test_quota_overshoot.py` plus API admission/cap/accounting cases in `tests/test_api_chat.py`.
 
 ## 12. Remaining work (pick-up list)
 
-Last completed commit: `b87d5ec` (production-audit critical/high fixes) plus the 2026-11-23
-code-doable pass. Everything code-doable through Phase 5 and §12.4 is in the repository; the
-items below need infrastructure, credentials, or a decision. Each one states the blocker and
-the "done when" so the next session can start without re-deriving context.
+Before the 2026-12-03 slice: `e1ebb70` (fail-closed rate limiting). Everything code-doable through Phase 5, §12.4, §12.5
+and §12.7 is in the repository; the items below need infrastructure, credentials, or a
+decision. Each one states the blocker and the "done when" so the next session can start
+without re-deriving context.
 
 ### 12.1 Infrastructure-bound validation
 

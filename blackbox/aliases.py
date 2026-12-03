@@ -102,8 +102,9 @@ class ServiceAliasMap:
     def expand(self, text: str) -> str:
         """Rewrite known aliases in free text to their canonical spelling.
 
-        Matching is bounded by alphanumeric characters so ``checkout`` inside
-        ``checkout-service`` or a longer token is not rewritten a second time.
+        Matching is bounded by the full token alphabet (alphanumerics, hyphens and
+        underscores), so ``checkout`` inside ``checkout-service`` is not rewritten a
+        second time into ``checkout-service-service``.
         """
         if not text or not self._groups:
             return text
@@ -120,7 +121,7 @@ class ServiceAliasMap:
             return text
         pattern = re.compile(
             "|".join(
-                rf"(?<![A-Za-z0-9]){re.escape(alias)}(?![A-Za-z0-9])"
+                rf"(?<![A-Za-z0-9_-]){re.escape(alias)}(?![A-Za-z0-9_-])"
                 for alias, _canonical in aliases
             ),
             re.IGNORECASE,

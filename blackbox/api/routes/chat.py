@@ -13,6 +13,14 @@ from blackbox.api.auth import Principal, require_roles
 from blackbox.api.deps import get_services
 from blackbox.api.guardrails import detect_injection
 from blackbox.api.locks import ConversationBusy
+from blackbox.api.quota_budget import (
+    QuotaOvershoot,
+    measure_overshoot,
+    plan_turn_quota,
+    record_quota_accounting,
+    record_quota_rejection,
+)
+from blackbox.api.quotas import QuotaSnapshot
 from blackbox.api.regions import WrongRegion
 from blackbox.api.schemas import ChatRequest
 from blackbox.api.services import PersistenceUnavailable
@@ -30,6 +38,7 @@ from blackbox.graph.output_guard import scrub_secrets
 from blackbox.graph.prompts import CHAT_SYSTEM_PROMPT
 from blackbox.logging_setup import get_logger
 from blackbox.memory import build_context
+from blackbox.memory.tokens import count_tokens
 from blackbox.memory.updates import update_entity_memory
 from blackbox.observability.cost import turn_cost
 from blackbox.observability.metrics import SSE_ACTIVE
@@ -150,15 +159,39 @@ async def chat(
                     headers={"Retry-After": "1"},
                 )
 
+    # Preflight admission: a turn must not start with less headroom than the worst
+    # case it can spend. The plan also supplies per-turn caps clipped to the remaining
+    # daily budget, which the graph enforces before each LLM call.
+    turn_call_cap: int | None = None
+    turn_token_cap: int | None = None
+    quota_before: QuotaSnapshot | None = None
     if services.settings.tenant_quota_enabled:
         quota = await services.ensure_tenant_quota()
-        allowed, reason, retry_after = await quota.check(tenant_id)
-        if not allowed:
-            raise HTTPException(
-                status_code=429,
-                detail=f"tenant quota exceeded: {reason}",
-                headers={"Retry-After": str(retry_after or 1)},
+        if services.settings.quota_preflight_enabled:
+            quota_before = await quota.snapshot(tenant_id)
+            plan = plan_turn_quota(
+                quota_before,
+                services.settings,
+                services.config,
+                context_tokens=services.config.budget.total_cap_tokens,
+                question_tokens=count_tokens(message),
             )
+            if not plan.allowed:
+                record_quota_rejection(plan.reason)
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"tenant quota exceeded: {plan.reason}",
+                    headers={"Retry-After": str(plan.retry_after or 1)},
+                )
+            turn_call_cap, turn_token_cap = plan.call_cap, plan.token_cap
+        else:
+            allowed, reason, retry_after = await quota.check(tenant_id)
+            if not allowed:
+                raise HTTPException(
+                    status_code=429,
+                    detail=f"tenant quota exceeded: {reason}",
+                    headers={"Retry-After": str(retry_after or 1)},
+                )
 
     # Two layers: a per-pod counter rejects instantly without a Redis round trip, and
     # the shared slot counter enforces the same limit across every replica.
@@ -207,8 +240,51 @@ async def chat(
 
     async def event_stream():
         SSE_ACTIVE.inc()
+        result: dict = {}
+        quota_settled = False
+
+        async def _settle_quota() -> None:
+            """Record what the turn actually spent, once, on every exit path.
+
+            A failed or disconnected turn still consumed LLM tokens. Waiting for the
+            happy path under-counted those turns; settling from shielded cleanup keeps
+            the daily quota and the overshoot metrics honest.
+            """
+            nonlocal quota_settled
+            if not services.settings.tenant_quota_enabled or quota_settled:
+                return
+            quota_settled = True
+            tokens = int((result.get("usage") or {}).get("total_tokens") or 0)
+            llm_calls = int(result.get("llm_calls") or 0)
+            cost = float(
+                turn_cost(result.get("trace") or [], services.config.cost)["total_usd"]
+            )
+            actual = QuotaSnapshot(tokens, llm_calls, cost)
+            quota = await services.ensure_tenant_quota()
+            await quota.record(
+                tenant_id, tokens=tokens, llm_calls=llm_calls, cost_usd=cost
+            )
+            overshoot = (
+                measure_overshoot(quota_before, actual, services.settings)
+                if quota_before is not None
+                else QuotaOvershoot(0, 0, 0.0)
+            )
+            record_quota_accounting(actual, overshoot)
+            if any(overshoot):
+                logger.warning(
+                    "tenant_quota_overshoot",
+                    tenant_id=tenant_id,
+                    conversation_id=conversation_id,
+                    tokens=overshoot.tokens,
+                    llm_calls=overshoot.llm_calls,
+                    cost_usd=overshoot.cost_usd,
+                )
 
         async def _cleanup() -> None:
+            try:
+                await _settle_quota()
+            except Exception:  # noqa: BLE001 - cleanup must outlive accounting errors
+                logger.warning("tenant_quota_settle_failed", tenant_id=tenant_id)
             await _release_turn(
                 turn_lock=turn_lock,
                 services=services,
@@ -249,9 +325,10 @@ async def chat(
                     filters=payload.filters,
                     injection_flags=injection_flags,
                     tenant_id=tenant_id,
+                    call_cap=turn_call_cap,
+                    token_cap=turn_token_cap,
                 )
 
-                result: dict = {}
                 async for event in stream_with_disconnect(
                     request, stream_graph_events(services.graph, state)
                 ):
@@ -316,19 +393,7 @@ async def chat(
                     "db.status", str(result.get("status") or "error")
                 )
 
-                if services.settings.tenant_quota_enabled:
-                    quota = await services.ensure_tenant_quota()
-                    cost = turn_cost(
-                        result.get("trace") or [], services.config.cost
-                    )["total_usd"]
-                    await quota.record(
-                        tenant_id,
-                        tokens=int(
-                            (result.get("usage") or {}).get("total_tokens") or 0
-                        ),
-                        llm_calls=int(result.get("llm_calls") or 0),
-                        cost_usd=float(cost),
-                    )
+                await _settle_quota()
 
                 final_payload = {
                     "conversation_id": conversation_id,

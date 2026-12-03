@@ -14,11 +14,12 @@ This document tracks known security/cost-control risks that are **not fully elim
 - **Current controls**: local fallbacks where possible; Redis quota backend supports `TENANT_QUOTA_FAIL_OPEN=false`; Redis rate limiter supports `RATE_LIMIT_FAIL_OPEN=false`; warnings logged on backend failures.
 - **Next actions**: decide prod policy per environment (availability vs strict cost/security). For strict environments, set fail-closed flags and add alerting/runbooks for backend outages. Consider fail-closed behavior for other shared-backend controls as needed.
 
-## 3. Post-hoc quota accounting can overshoot
+## 3. Post-hoc quota accounting can overshoot (mitigated 2026-12-03)
 
-- **Risk**: Daily token/LLM-call/cost quotas are checked before a turn and recorded after completion. A single expensive turn can overshoot the remaining daily budget/call allowance.
-- **Current controls**: pre-turn quota check blocks already-exhausted tenants; per-turn `max_llm_calls_per_turn` and `max_answer_tokens`; concurrency limits; budgeted context building.
-- **Next actions**: add budget reservation/estimated preflight (conservative token/cost estimate), mid-turn cancellation on budget breach, or post-turn hard lockout with alerting. Record overshoot metrics for tuning.
+- **Risk**: A turn that starts with almost no headroom can still spend a whole turn's budget, and concurrent turns can all spend against the same remainder. Daily counters were previously checked before the turn and updated only after it.
+- **Current controls**: conservative preflight (`QUOTA_PREFLIGHT_ENABLED`, default `true`) prices the worst case from `max_llm_calls_per_turn`, `max_answer_tokens` and the budgeted context, then admits the turn only when the daily headroom covers it. The plan's call/token caps are carried into `GraphState` and enforced before each LLM call (mid-turn cancellation). Usage is settled once on **every** exit path, including client disconnect and errors, so failed turns still count. `blackbox_quota_preflight_rejections_total`, `blackbox_quota_overshoot_total` and `blackbox_tenant_quota_used` expose the outcome; overshoots are logged with a tenant id.
+- **Remaining risk**: the estimate is deliberately pessimistic (a tight dollar budget can reject a turn that would have been cheap), and concurrent turns without a shared reservation can still overshoot by up to one admitted turn per in-flight request. The concurrency limit bounds that number.
+- **Next actions**: tune the estimate against `blackbox_tenant_quota_used` samples; alert on `blackbox_quota_overshoot_total`; decide strict-vs-lenient dollar-budget policy per environment.
 
 ## 4. Prompt injection defense is heuristic
 

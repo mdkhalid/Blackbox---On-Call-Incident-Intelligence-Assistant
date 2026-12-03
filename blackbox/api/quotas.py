@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
 
@@ -22,7 +23,18 @@ class TenantQuotaExceeded(Exception):
     """Raised when a tenant has exhausted a daily quota."""
 
 
+@dataclass(frozen=True)
+class QuotaSnapshot:
+    """A tenant's recorded usage for the current UTC day."""
+
+    tokens: int
+    llm_calls: int
+    cost_usd: float
+
+
 class TenantQuotaLimiter(Protocol):
+    async def snapshot(self, tenant_id: str) -> QuotaSnapshot: ...
+
     async def check(self, tenant_id: str) -> tuple[bool, str, int]: ...
 
     async def record(
@@ -68,17 +80,25 @@ class LocalTenantQuotaLimiter:
             self._usage.clear()
             self._day = day
 
-    async def check(self, tenant_id: str) -> tuple[bool, str, int]:
+    async def snapshot(self, tenant_id: str) -> QuotaSnapshot:
         async with self._lock:
             self._rollover()
             usage = self._usage[tenant_id]
-            if usage["tokens"] >= self.token_limit:
-                return False, "tokens", _seconds_until_utc_midnight()
-            if usage["calls"] >= self.call_limit:
-                return False, "llm_calls", _seconds_until_utc_midnight()
-            if self.cost_limit_usd > 0 and usage["cost"] >= self.cost_limit_usd:
-                return False, "budget_usd", _seconds_until_utc_midnight()
-            return True, "", 0
+            return QuotaSnapshot(
+                tokens=int(usage["tokens"]),
+                llm_calls=int(usage["calls"]),
+                cost_usd=float(usage["cost"]),
+            )
+
+    async def check(self, tenant_id: str) -> tuple[bool, str, int]:
+        snapshot = await self.snapshot(tenant_id)
+        if snapshot.tokens >= self.token_limit:
+            return False, "tokens", _seconds_until_utc_midnight()
+        if snapshot.llm_calls >= self.call_limit:
+            return False, "llm_calls", _seconds_until_utc_midnight()
+        if self.cost_limit_usd > 0 and snapshot.cost_usd >= self.cost_limit_usd:
+            return False, "budget_usd", _seconds_until_utc_midnight()
+        return True, "", 0
 
     async def record(
         self, tenant_id: str, *, tokens: int, llm_calls: int, cost_usd: float = 0.0
@@ -117,20 +137,25 @@ class RedisTenantQuotaLimiter:
             f"{self.prefix}cost:{tenant_id}:{day}",
         )
 
-    async def check(self, tenant_id: str) -> tuple[bool, str, int]:
+    async def snapshot(self, tenant_id: str) -> QuotaSnapshot:
         token_key, call_key, cost_key = self._keys(tenant_id)
+        token_raw, call_raw, cost_raw = await self.client.mget(
+            token_key, call_key, cost_key
+        )
+        return QuotaSnapshot(
+            tokens=int(token_raw) if token_raw is not None else 0,
+            llm_calls=int(call_raw) if call_raw is not None else 0,
+            cost_usd=float(cost_raw) if cost_raw is not None else 0.0,
+        )
+
+    async def check(self, tenant_id: str) -> tuple[bool, str, int]:
         try:
-            token_raw, call_raw, cost_raw = await self.client.mget(
-                token_key, call_key, cost_key
-            )
-            tokens = int(token_raw) if token_raw is not None else 0
-            calls = int(call_raw) if call_raw is not None else 0
-            cost = float(cost_raw) if cost_raw is not None else 0.0
-            if tokens >= self.token_limit:
+            snapshot = await self.snapshot(tenant_id)
+            if snapshot.tokens >= self.token_limit:
                 return False, "tokens", _seconds_until_utc_midnight()
-            if calls >= self.call_limit:
+            if snapshot.llm_calls >= self.call_limit:
                 return False, "llm_calls", _seconds_until_utc_midnight()
-            if self.cost_limit_usd > 0 and cost >= self.cost_limit_usd:
+            if self.cost_limit_usd > 0 and snapshot.cost_usd >= self.cost_limit_usd:
                 return False, "budget_usd", _seconds_until_utc_midnight()
             return True, "", 0
         except Exception as exc:  # noqa: BLE001 - quota backend policy

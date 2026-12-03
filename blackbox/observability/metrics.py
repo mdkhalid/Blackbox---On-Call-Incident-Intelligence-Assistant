@@ -333,6 +333,21 @@ DEPENDENCY_UP = _gauge(
     "1 when a readiness dependency is healthy, 0 when degraded or down.",
     ("dependency",),
 )
+QUOTA_PREFLIGHT_REJECTIONS = _counter(
+    "blackbox_quota_preflight_rejections_total",
+    "Turns rejected before execution because headroom could not cover the estimate.",
+    ("reason",),
+)
+QUOTA_OVERSHOOT = _counter(
+    "blackbox_quota_overshoot_total",
+    "Amount spent beyond the headroom a turn was admitted with, by dimension.",
+    ("dimension",),
+)
+TENANT_QUOTA_USED = _gauge(
+    "blackbox_tenant_quota_used",
+    "Last turn's recorded tenant quota usage, by dimension (no tenant label).",
+    ("dimension",),
+)
 
 _STAGE_NAMES = {
     "dense_ms": "dense",
@@ -402,6 +417,24 @@ def record_dependency_states(states: dict[str, str]) -> None:
     for dependency, state in states.items():
         DEPENDENCY_UP.set(1.0 if state in healthy else 0.0, dependency=dependency)
     RUNTIME_READY.set(1.0 if states.get("runtime") == "ready" else 0.0)
+
+
+def record_quota_rejection(reason: str) -> None:
+    QUOTA_PREFLIGHT_REJECTIONS.inc(reason=reason)
+
+
+def record_quota_accounting(actual, overshoot) -> None:
+    """Publish the last turn's usage and any amount spent beyond admitted headroom."""
+    TENANT_QUOTA_USED.set(float(actual.tokens), dimension="tokens")
+    TENANT_QUOTA_USED.set(float(actual.llm_calls), dimension="llm_calls")
+    TENANT_QUOTA_USED.set(float(actual.cost_usd), dimension="cost_usd")
+    for dimension, amount in (
+        ("tokens", overshoot.tokens),
+        ("llm_calls", overshoot.llm_calls),
+        ("cost_usd", overshoot.cost_usd),
+    ):
+        if amount:
+            QUOTA_OVERSHOOT.inc(amount=float(amount), dimension=dimension)
 
 
 def render_metrics() -> str:

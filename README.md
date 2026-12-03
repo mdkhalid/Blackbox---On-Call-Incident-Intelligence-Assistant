@@ -83,7 +83,9 @@ Phase 4 progress so far:
   [`deploy/chaos`](deploy/chaos) (Chaos Mesh experiments with success criteria).
 - **Quotas and runbooks:** global per-tenant LLM/token quotas
   ([`blackbox/api/quotas.py`](blackbox/api/quotas.py)) with a Redis-backed shared budget and
-  local fallback, plus [`docs/pen-test-checklist.md`](docs/pen-test-checklist.md) and
+  local fallback, conservative preflight admission and per-turn caps from remaining headroom
+  ([`blackbox/api/quota_budget.py`](blackbox/api/quota_budget.py)), plus
+  [`docs/pen-test-checklist.md`](docs/pen-test-checklist.md) and
   [`docs/secret-rotation-runbook.md`](docs/secret-rotation-runbook.md).
 - **Synthetic probe and on-call runbook:** [`scripts/smoke_probe.py`](scripts/smoke_probe.py)
   and [`docs/on-call-runbook.md`](docs/on-call-runbook.md).
@@ -170,7 +172,7 @@ python -m venv .venv
 source .venv/bin/activate            # Windows: .\.venv\Scripts\Activate.ps1
 pip install -e ".[dev,rag,db]"
 
-pytest -q                            # 608 tests (596 passing, 12 skipped)
+pytest -q                            # 664 tests (652 passing, 12 skipped)
 uvicorn blackbox.main:app --reload
 ```
 
@@ -608,8 +610,8 @@ python -m blackbox.eval.groundedness_eval --write
 
 ## Tests
 
-608 tests collected (596 passing, 12 skipped without a live OpenSearch cluster or the opt-in
-Postgres/Redis suites), `ruff` clean, `mypy` clean, coverage 83.5% (gate 80%). Retrieval,
+664 tests collected (652 passing, 12 skipped without a live OpenSearch cluster or the opt-in
+Postgres/Redis suites), `ruff` clean, `mypy` clean, coverage 84% (gate 80%). Retrieval,
 graph, memory, cache and API tests run against a small in-file
 corpus with a deterministic hashing embedder and the offline LLM provider, so they need no
 network and no model download.
