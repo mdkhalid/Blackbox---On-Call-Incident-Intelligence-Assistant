@@ -44,6 +44,10 @@ values example does this).
 | `blackbox_llm_tokens_total` | counter | `node`, `kind` (`prompt`, `completion`) | Token/cost attribution |
 | `blackbox_llm_errors_total` | counter | `node` | Failures after retries |
 | `blackbox_job_queue_depth` | gauge | `kind` | Worker backlog; read at scrape time |
+| `blackbox_shared_backend_failures_total` | counter | `component`, `policy` | Redis-backed control failures; `policy` is `fail_open` or `fail_closed` |
+| `blackbox_quota_preflight_rejections_total` | counter | `reason` | Turns rejected before execution by conservative quota preflight |
+| `blackbox_quota_overshoot_total` | counter | `dimension` | Spend beyond admitted headroom (tokens/llm_calls/cost_usd) |
+| `blackbox_injection_flags_total` | counter | `source`, `label` | Prompt-injection heuristic matches for user input and retrieved evidence |
 
 Labels are deliberately bounded: the HTTP path is the route template and the model
 name is the configured model, so no conversation id, query or tenant value becomes a
@@ -85,7 +89,7 @@ The directory contains a complete reference bundle:
 
 | File | Purpose |
 |---|---|
-| [`grafana/dashboards/blackbox-overview.json`](grafana/dashboards/blackbox-overview.json) | Grafana dashboard: SLO/error ratio, latency, SSE concurrency, retrieval stages, LLM calls/tokens/errors, queue depth, recent traces and trace-correlated logs |
+| [`grafana/dashboards/blackbox-overview.json`](grafana/dashboards/blackbox-overview.json) | Grafana dashboard: SLO/error ratio, latency, SSE concurrency, retrieval stages, LLM calls/tokens/errors, queue depth, shared-backend failures, quota/injection signals, recent traces and trace-correlated logs |
 | [`grafana/provisioning/datasources/datasources.yaml`](grafana/provisioning/datasources/datasources.yaml) | Prometheus, Loki and Tempo datasources; Loki `trace_id` → Tempo link and Tempo → Loki/metrics links |
 | [`grafana/provisioning/dashboards/dashboards.yaml`](grafana/provisioning/dashboards/dashboards.yaml) | File provider for the dashboard JSON (mount at `/var/lib/grafana/dashboards`) |
 | [`otel-collector.yaml`](otel-collector.yaml) | OTLP receiver, memory limiter, batching, cluster label and Tempo exporter |

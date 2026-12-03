@@ -685,6 +685,7 @@ Append one row per merged PR or meaningful local milestone. Do not delete histor
 | 2026-12-03 | Guardrails: normalised injection detection for user input and retrieved evidence, per-chunk evidence flags in trace/metrics, evasion tests | ✅ | local |
 | 2026-12-03 | Redaction: broader PII/secret patterns, stdlib log-record filter and `safe_log_value` helper with tests | ✅ | local |
 | 2026-12-03 | Prod policy: strict shared-backend defaults in prod+Redis, failure metrics/alerts, VPS deploy kit, shared-backend runbook | ✅ | local |
+| 2026-12-03 | Observability: Grafana security/quota/backend-failure panels and metric contract docs | ✅ | local |
 
 ### 12.7 Cost control — quota overshoot (2026-12-03)
 
@@ -713,10 +714,15 @@ Append one row per merged PR or meaningful local milestone. Do not delete histor
 - [x] Runbook: `docs/shared-backend-failure-runbook.md`. Free-VPS path: `deploy/vps/README.md` with compose-based deploy, backup, update, and security checklist; prod compose example includes explicit strict flags.
 - [x] Dev defaults unchanged; existing tests updated/added.
 
+### 12.11 Observability follow-up (2026-12-03)
+
+- [x] Grafana overview dashboard includes shared-backend failure, quota preflight/overshoot and injection-flag rates.
+- [x] Observability metric contract documents the new counters.
+
 ## 12. Remaining work (pick-up list)
 
 Before the 2026-12-03 slice: `e1ebb70` (fail-closed rate limiting). Everything code-doable through Phase 5, §12.4, §12.5
-and §12.7–§12.10 is in the repository; the items below need infrastructure, credentials, or a
+and §12.7–§12.11 is in the repository; the items below need infrastructure, credentials, or a
 decision. Each one states the blocker and the "done when" so the next session can start
 without re-deriving context.
 
