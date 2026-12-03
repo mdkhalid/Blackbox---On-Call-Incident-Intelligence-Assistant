@@ -32,6 +32,12 @@ data/tmp/
 secrets/
 credentials.json
 
+# VPS ops artifacts: database dumps, checksums, upgrade state
+backups/
+*.dump
+*.dump.sha256
+deploy/vps/.state/
+
 # IDE
 .vscode/
 .idea/

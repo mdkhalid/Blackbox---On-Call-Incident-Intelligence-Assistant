@@ -686,6 +686,7 @@ Append one row per merged PR or meaningful local milestone. Do not delete histor
 | 2026-12-03 | Redaction: broader PII/secret patterns, stdlib log-record filter and `safe_log_value` helper with tests | ✅ | local |
 | 2026-12-03 | Prod policy: strict shared-backend defaults in prod+Redis, failure metrics/alerts, VPS deploy kit, shared-backend runbook | ✅ | local |
 | 2026-12-03 | Observability: Grafana security/quota/backend-failure panels and metric contract docs | ✅ | local |
+| 2026-12-03 | VPS ops scripts: backup/restore/upgrade (auto-rollback)/smoke with systemd timers and tests | ✅ | local |
 
 ### 12.7 Cost control — quota overshoot (2026-12-03)
 
@@ -719,10 +720,17 @@ Append one row per merged PR or meaningful local milestone. Do not delete histor
 - [x] Grafana overview dashboard includes shared-backend failure, quota preflight/overshoot and injection-flag rates.
 - [x] Observability metric contract documents the new counters.
 
+### 12.12 VPS operations scripts (2026-12-03)
+
+- [x] `deploy/vps/` ops scripts sharing `lib.sh` (env loader without shell eval, stack auto-detect, readiness wait): `backup.sh` (private dumps + sha256 + retention), `restore.sh` (safety dump, `--yes`/`--force` guards, single-transaction restore, migrate, readiness check), `smoke.sh` (readiness + synthetic probe), `upgrade.sh` (dirty-tree guard, pre-upgrade backup, build/deploy, verify, automatic rollback, `--rollback` to last known-good).
+- [x] systemd timer/service units for a daily backup and a 5-minute smoke probe.
+- [x] Backup artifacts (`backups/`, `*.dump`) and upgrade state (`deploy/vps/.state/`) are git-ignored.
+- [x] Tests: `tests/test_vps_scripts.py` (syntax, usage, safety invariants) + compose env-file override test.
+
 ## 12. Remaining work (pick-up list)
 
 Before the 2026-12-03 slice: `e1ebb70` (fail-closed rate limiting). Everything code-doable through Phase 5, §12.4, §12.5
-and §12.7–§12.11 is in the repository; the items below need infrastructure, credentials, or a
+and §12.7–§12.12 is in the repository; the items below need infrastructure, credentials, or a
 decision. Each one states the blocker and the "done when" so the next session can start
 without re-deriving context.
 

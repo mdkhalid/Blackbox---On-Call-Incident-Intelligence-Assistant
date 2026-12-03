@@ -44,3 +44,9 @@ def test_the_local_override_supplies_postgres_and_redis():
     services = _compose(LOCAL)["services"]
     assert {"postgres", "redis"} <= set(services)
     assert "noeviction" in services["redis"]["command"]
+
+
+def test_the_env_file_location_is_overridable_for_the_vps_scripts():
+    api = _compose(COMPOSE)["services"]["api"]
+    env_file = " ".join(api["env_file"])
+    assert "${BLACKBOX_ENV_FILE:-.env.prod}" in env_file

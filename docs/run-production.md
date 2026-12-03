@@ -295,7 +295,10 @@ and per-tenant cost from the per-node token usage stored in each trace.
 
 **Backups.** Postgres is the source of truth for conversations, turns and tenant regions.
 Redis is non-authoritative (caches, rate limits, idempotency, pending jobs); losing it loses
-queued work but not data. Back up the trace archive bucket if you use S3.
+queued work but not data. Back up the trace archive bucket if you use S3. On the free-tier VPS path,
+[`deploy/vps/backup.sh`](../deploy/vps/backup.sh) dumps Postgres on a systemd timer and
+[`deploy/vps/restore.sh`](../deploy/vps/restore.sh) does a guarded single-transaction
+restore; see [`deploy/vps/README.md`](../deploy/vps/README.md).
 
 ---
 

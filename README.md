@@ -246,7 +246,8 @@ The migration runs as its own service before any API replica starts, the API has
 port (the edge load balances), and `/health/ready` gates traffic per dependency. Kubernetes
 keeps the Helm chart; AWS users can keep the optional Terraform reference. For a free-tier
 or small VPS, see [`deploy/vps/README.md`](deploy/vps/README.md) — same Compose stack, no
-cloud account required.
+cloud account required, with `backup.sh` / `restore.sh` / `smoke.sh` / `upgrade.sh` ops
+scripts and systemd timers for scheduled backups and a synthetic probe.
 
 ## Production quick start
 

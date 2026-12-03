@@ -21,7 +21,9 @@ x-app: &app
     dockerfile: Dockerfile
   image: blackbox:${BLACKBOX_TAG:-latest}
   env_file:
-    - .env.prod
+    # Defaults to the file next to this compose file; the VPS scripts export
+    # BLACKBOX_ENV_FILE when they use a different --env-file path.
+    - ${BLACKBOX_ENV_FILE:-.env.prod}
   environment:
     ENV: prod
     CONFIG_PATH: blackbox/config/config.yaml
