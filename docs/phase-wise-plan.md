@@ -4,7 +4,7 @@ On-Call Incident Intelligence Assistant. Python stack. Total budget 25–32 hrs.
 
 Status: Phase 0 ✅, Phase 1 ✅, Phase 2 ✅, Phase 3 ✅, Phase 4 ✅, Phase 5 ✅, Phase 6 ✅, Phase 7 ✅, Phase 8 ✅, Phase 9 ✅. **All phases complete.**
 
-Environment: project-local `.venv` at `.venv/`; all dependencies installed there, none globally. Driver is `psycopg[binary]` because SQLAlchemy 2.1 resolves `postgresql://` to psycopg 3. Tests: **664 collected (652 passing, 12 skipped** without a live OpenSearch cluster or the opt-in Postgres/Redis suites**), `ruff` clean, `mypy` clean, coverage 84% (gate 80%).
+Environment: project-local `.venv` at `.venv/`; all dependencies installed there, none globally. Driver is `psycopg[binary]` because SQLAlchemy 2.1 resolves `postgresql://` to psycopg 3. Tests: **682 collected (670 passing, 12 skipped** without a live OpenSearch cluster or the opt-in Postgres/Redis suites**), `ruff` clean, `mypy` clean, coverage 84% (gate 80%).
 
 ## Production Program (post-assignment)
 The original assignment is complete. Further work is tracked separately:
@@ -409,7 +409,7 @@ re-runnable eval scripts.
 python -m venv .venv
 source .venv/bin/activate            # Windows: .\.venv\Scripts\Activate.ps1
 pip install -e ".[dev,rag,db]"
-pytest -q                            # 664 tests (652 passing, 12 skipped)
+pytest -q                            # 682 tests (670 passing, 12 skipped)
 python -m blackbox.eval.retrieval_eval --k 5 --write --fusion-sweep --tie-break-sweep
 python -m blackbox.eval.groundedness_eval --write
 uvicorn blackbox.main:app --reload   # then POST /api/ingest and open /

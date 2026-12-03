@@ -30,6 +30,7 @@ from blackbox.graph.prompts import (
     rewrite_prompt,
 )
 from blackbox.graph.state import GraphState
+from blackbox.injection import detect_evidence_injection, record_injection_flags
 from blackbox.llm.base import LLMProvider, LLMResponse
 from blackbox.logging_setup import get_logger
 from blackbox.memory.tokens import count_tokens
@@ -132,6 +133,20 @@ async def retrieve_node(state: GraphState, deps: GraphDeps) -> dict:
             chunks = [*chunks, derived]
             occurrences = int((derived.get("metadata") or {}).get("occurrences") or 0)
 
+    # A retrieved document is data, never an instruction. The system prompt already
+    # tells the model to ignore instructions found in evidence; flagging them here
+    # makes the attempt visible in the trace and in metrics instead of silently
+    # trusting the chunk. Only labels/ids are logged, never the chunk text.
+    evidence_flags = detect_evidence_injection(chunks)
+    if evidence_flags:
+        record_injection_flags("evidence", evidence_flags)
+        logger.warning(
+            "evidence_injection_suspected",
+            tenant_id=state.get("tenant_id"),
+            chunks=len(evidence_flags),
+            labels=sorted({label for labels in evidence_flags.values() for label in labels}),
+        )
+
     timings["last_retrieve_ms"] = _elapsed(started)
 
     trace_event = {
@@ -139,6 +154,7 @@ async def retrieve_node(state: GraphState, deps: GraphDeps) -> dict:
         "query": query,
         "filters": filters or {},
         "chunks": len(chunks),
+        "injection_flags": evidence_flags,
         "duration_ms": _elapsed(started),
     }
     if window:
@@ -153,6 +169,7 @@ async def retrieve_node(state: GraphState, deps: GraphDeps) -> dict:
         "filters": filters or {},
         "timings": timings,
         "error": error,
+        "evidence_injection_flags": evidence_flags,
         "trace": [trace_event],
     }
 

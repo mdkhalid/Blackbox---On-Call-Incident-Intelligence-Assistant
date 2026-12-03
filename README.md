@@ -100,6 +100,9 @@ Phase 4 progress so far:
   password key.
 - **CI:** coverage gate, chart lint/render with kubeconform, Terraform fmt/validate + Trivy
   config, image build, Trivy scan and SPDX SBOM.
+- **Injection detection:** [`blackbox/injection.py`](blackbox/injection.py) normalises common
+  evasions for both user input and retrieved evidence; evidence flags appear in the trace and
+  in `blackbox_injection_flags_total`, while strict user-input blocking stays opt-in.
 Global per-tenant concurrency (Redis slot counter with local fallback), shared token/LLM-call
 and dollar-budget quotas, and dependency/secret scanning in CI (`pip-audit`, `gitleaks`) have
 since landed. Still open in Phase 4: the OpenSearch/Qdrant Terraform modules are optional until
@@ -172,7 +175,7 @@ python -m venv .venv
 source .venv/bin/activate            # Windows: .\.venv\Scripts\Activate.ps1
 pip install -e ".[dev,rag,db]"
 
-pytest -q                            # 664 tests (652 passing, 12 skipped)
+pytest -q                            # 682 tests (670 passing, 12 skipped)
 uvicorn blackbox.main:app --reload
 ```
 
@@ -610,7 +613,7 @@ python -m blackbox.eval.groundedness_eval --write
 
 ## Tests
 
-664 tests collected (652 passing, 12 skipped without a live OpenSearch cluster or the opt-in
+682 tests collected (670 passing, 12 skipped without a live OpenSearch cluster or the opt-in
 Postgres/Redis suites), `ruff` clean, `mypy` clean, coverage 84% (gate 80%). Retrieval,
 graph, memory, cache and API tests run against a small in-file
 corpus with a deterministic hashing embedder and the offline LLM provider, so they need no

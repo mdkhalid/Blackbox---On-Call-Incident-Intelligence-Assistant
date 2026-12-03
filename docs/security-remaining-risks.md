@@ -23,9 +23,9 @@ This document tracks known security/cost-control risks that are **not fully elim
 
 ## 4. Prompt injection defense is heuristic
 
-- **Risk**: Input guardrails detect common injection patterns, but prompt injection/jailbreaks can evade heuristics. Default mode flags but does not block; strict blocking is opt-in and may false-positive on legitimate incident text.
-- **Current controls**: `blackbox/api/guardrails.py` heuristics; `guardrails.strict_injection_block` option; output secret scrubbing; SSE excludes ungrounded node fields; answers are grounded/verified before emission.
-- **Next actions**: evaluate model-based or layered prompt-injection classifiers where appropriate; add tests for known evasions; keep strict-block policy tenant/configurable; continue to treat retrieved content and user input as untrusted.
+- **Risk**: Detection is still heuristic; novel phrasings and encoded payloads can evade it. Default mode flags but does not block; strict blocking is opt-in and may false-positive on legitimate incident text.
+- **Current controls**: `blackbox/injection.py` (re-exported by `blackbox/api/guardrails.py`) normalises zero-width characters, leetspeak, whitespace and hyphen separators before matching eleven labelled heuristics, including delimiter and instruction-injection patterns. The same detector checks retrieved chunks: suspicious chunk ids/labels are surfaced in `GraphState.evidence_injection_flags`, the retrieve trace, logs and `blackbox_injection_flags_total{source,label}`; chunk text is never logged. The system prompt already treats evidence as data, and `guardrails.strict_injection_block` remains opt-in for user input. Output scrubbing and post-ground-check emission are unchanged.
+- **Next actions**: evaluate model-based or layered classifiers for the cases heuristics miss; tune false positives against real incident prose before enabling strict blocking; decide whether flagged evidence should be dropped rather than merely surfaced (a product decision, not a silent filter).
 
 ## 5. No Content Security Policy for trace viewer
 

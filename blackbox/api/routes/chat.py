@@ -36,6 +36,7 @@ from blackbox.api.store import ConversationTenantMismatch
 from blackbox.graph import initial_state, stream_graph_events
 from blackbox.graph.output_guard import scrub_secrets
 from blackbox.graph.prompts import CHAT_SYSTEM_PROMPT
+from blackbox.injection import record_injection_flags
 from blackbox.logging_setup import get_logger
 from blackbox.memory import build_context
 from blackbox.memory.tokens import count_tokens
@@ -95,6 +96,7 @@ async def chat(
 
     injection_flags = detect_injection(message)
     if injection_flags:
+        record_injection_flags("user", injection_flags)
         logger.warning(
             "prompt_injection_suspected",
             conversation_id=conversation_id,
@@ -407,6 +409,7 @@ async def chat(
                     "grade": result.get("grade"),
                     "ground_check": result.get("ground_check"),
                     "injection_flags": injection_flags,
+                    "evidence_injection_flags": result.get("evidence_injection_flags") or {},
                 }
                 if idempotency_cache_key and cache is not None:
                     await run_in_threadpool(

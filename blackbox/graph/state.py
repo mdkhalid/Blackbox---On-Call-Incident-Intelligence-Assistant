@@ -38,6 +38,9 @@ class GraphState(TypedDict, total=False):
     context: str
     budget: dict[str, Any]
     injection_flags: list[str]
+    # Instruction-like text found in retrieved chunks, keyed by chunk id. Retrieved
+    # content is data; surfacing these flags keeps an injected instruction observable.
+    evidence_injection_flags: dict[str, list[str]]
 
     llm_calls: int
     # Per-turn caps derived from the day's remaining quota. Zero means "not set" and
@@ -75,6 +78,7 @@ def initial_state(
         context=context or "",
         budget=dict(budget or {}),
         injection_flags=list(injection_flags or []),
+        evidence_injection_flags={},
         chunks=[],
         grade_history=[],
         rewrite_count=0,

@@ -348,6 +348,11 @@ TENANT_QUOTA_USED = _gauge(
     "Last turn's recorded tenant quota usage, by dimension (no tenant label).",
     ("dimension",),
 )
+INJECTION_FLAGS = _counter(
+    "blackbox_injection_flags_total",
+    "Prompt-injection heuristic matches by source (user, evidence) and label.",
+    ("source", "label"),
+)
 
 _STAGE_NAMES = {
     "dense_ms": "dense",
@@ -417,6 +422,10 @@ def record_dependency_states(states: dict[str, str]) -> None:
     for dependency, state in states.items():
         DEPENDENCY_UP.set(1.0 if state in healthy else 0.0, dependency=dependency)
     RUNTIME_READY.set(1.0 if states.get("runtime") == "ready" else 0.0)
+
+
+def record_injection_flags(source: str, label: str) -> None:
+    INJECTION_FLAGS.inc(source=source, label=label)
 
 
 def record_quota_rejection(reason: str) -> None:
