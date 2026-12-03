@@ -175,7 +175,7 @@ python -m venv .venv
 source .venv/bin/activate            # Windows: .\.venv\Scripts\Activate.ps1
 pip install -e ".[dev,rag,db]"
 
-pytest -q                            # 682 tests (670 passing, 12 skipped)
+pytest -q                            # 687 tests (675 passing, 12 skipped)
 uvicorn blackbox.main:app --reload
 ```
 
@@ -613,7 +613,7 @@ python -m blackbox.eval.groundedness_eval --write
 
 ## Tests
 
-682 tests collected (670 passing, 12 skipped without a live OpenSearch cluster or the opt-in
+687 tests collected (675 passing, 12 skipped without a live OpenSearch cluster or the opt-in
 Postgres/Redis suites), `ruff` clean, `mypy` clean, coverage 84% (gate 80%). Retrieval,
 graph, memory, cache and API tests run against a small in-file
 corpus with a deterministic hashing embedder and the offline LLM provider, so they need no

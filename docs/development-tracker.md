@@ -22,7 +22,7 @@ Last updated: 2026-12-02
 | Item | State |
 |---|---|
 | Original assignment phases 0–9 | ✅ complete |
-| Tests | 682 collected (670 passing, 12 skipped: live-cluster OpenSearch + opt-in Postgres/Redis), `ruff` clean, `mypy` clean, coverage 84% (gate 80%) |
+| Tests | 687 collected (675 passing, 12 skipped: live-cluster OpenSearch + opt-in Postgres/Redis), `ruff` clean, `mypy` clean, coverage 84% (gate 80%) |
 | Runtime | FastAPI + SSE, LangGraph corrective RAG, three-layer memory, trace viewer |
 | Auth | JWT/RBAC + tenant-scoped conversations implemented; dev-disabled by default |
 | Retrieval | local Chroma + in-process BM25 (single node) behind the `SparseStore` protocol |
@@ -683,6 +683,7 @@ Append one row per merged PR or meaningful local milestone. Do not delete histor
 | 2026-12-02 | Security hardening: configurable `RATE_LIMIT_FAIL_OPEN` for Redis rate-limit backend failures; updated remaining-risks doc | ✅ | local |
 | 2026-12-03 | Cost control: conservative quota preflight with per-turn caps, settle-on-every-exit accounting and overshoot metrics; alias double-expansion regression fixed | ✅ | local |
 | 2026-12-03 | Guardrails: normalised injection detection for user input and retrieved evidence, per-chunk evidence flags in trace/metrics, evasion tests | ✅ | local |
+| 2026-12-03 | Redaction: broader PII/secret patterns, stdlib log-record filter and `safe_log_value` helper with tests | ✅ | local |
 
 ### 12.7 Cost control — quota overshoot (2026-12-03)
 
@@ -698,10 +699,16 @@ Append one row per merged PR or meaningful local milestone. Do not delete histor
 - [x] Strict user-input blocking remains opt-in and now also rejects obfuscated evasions.
 - [x] Tests: `tests/test_injection.py`, graph evidence-flag case, strict-mode evasion case.
 
+### 12.9 Redaction — log coverage (2026-12-03)
+
+- [x] `blackbox/pii.py` masks JWTs, AWS/Google keys, private-key blocks and database-URL passwords in addition to the existing email/IP/Bearer/provider-token patterns.
+- [x] `PII_REDACTION_ENABLED` installs a stdlib `LogRecord` filter on root/handlers as well as the structlog processor; `safe_log_value` provides key-aware redaction for callers outside structlog.
+- [x] Tests: `tests/test_redaction.py`, including nested containers and third-party-style log records.
+
 ## 12. Remaining work (pick-up list)
 
 Before the 2026-12-03 slice: `e1ebb70` (fail-closed rate limiting). Everything code-doable through Phase 5, §12.4, §12.5
-and §12.7–§12.8 is in the repository; the items below need infrastructure, credentials, or a
+and §12.7–§12.9 is in the repository; the items below need infrastructure, credentials, or a
 decision. Each one states the blocker and the "done when" so the next session can start
 without re-deriving context.
 

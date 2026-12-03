@@ -4,9 +4,9 @@ This document tracks known security/cost-control risks that are **not fully elim
 
 ## 1. Pattern-based redaction is not exhaustive
 
-- **Risk**: PII/secret redaction is regex/pattern-based. Sensitive data can still leak if it appears in unexpected formats, binary/encoded blobs, non-standard keys, or through non-structlog/stdout logging paths.
-- **Current controls**: `PII_REDACTION_ENABLED` (default `true`) enables structlog redaction in `blackbox/logging_setup.py`; `blackbox/pii.py` masks common PII/tokens; `blackbox/graph/output_guard.py` scrubs common secret patterns in generated answers; chat route applies defense-in-depth scrubbing before persist/emit.
-- **Next actions**: extend patterns carefully with tests; add redaction for stdlib logging handlers if needed; consider a centralized “safe log value” helper for high-risk fields; audit new log call sites for secret/PII fields.
+- **Risk**: Redaction remains pattern-based; novel credential formats, encoded/binary blobs or a new unrecognised field name can still leak. It is a defence-in-depth control, not a guarantee.
+- **Current controls**: `PII_REDACTION_ENABLED` (default `true`) drives both the structlog processor and a stdlib `LogRecord` filter installed on root loggers/handlers, so third-party libraries are covered too. `blackbox/pii.py` now masks emails, IPv4, Bearer/Basic headers, provider keys, JWTs, AWS/Google keys, private-key blocks and database-URL passwords; `safe_log_value` is the key-aware helper for fields assembled outside structlog. Output scrubbing and chat-route scrubbing before persist/emit are unchanged.
+- **Next actions**: extend patterns only with tests that show legitimate incident text stays intact; audit new log call sites for high-risk field names; consider an allowlist for fields emitted by high-risk endpoints.
 
 ## 2. Quota/rate limiter fail-open behavior
 
